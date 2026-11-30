@@ -12,6 +12,11 @@ git clone https://github.com/stinglock/terminal ~/src/terminal
 ```
 Then open a new ssh login. On the Windows pc: `windows\setup.ps1 -SshHost <box>`.
 
+**Public repo guard:** this repo is public, so `.githooks/pre-push` (turned on by `install.sh`) refuses a push whose
+new commits mention anything listed in `~/.config/terminal/deny-words` (one word or regex per line, matched against
+each commit's author, committer, message and diff). The list lives only on each machine, chmod 600, never in here:
+create it on every machine that pushes. No list means no check.
+
 ## Files
 - `install.sh`: copy `home/` over `$HOME` (anything replaced is backed up to `~/.terminal-backup/`)
 - `wire.sh <profile>`: sets `~/.config/he-profile.sh`, installs, wires (idempotent); flags old tmux/prompt lines left in `.bash_profile`
