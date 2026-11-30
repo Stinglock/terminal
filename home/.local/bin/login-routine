@@ -395,6 +395,16 @@ scan_terminal() {
             && sum fixed "terminal: commits now use the github noreply address"
     fi
     tgit fetch -q || return 1
+    # history rewritten (squash + force push): never merge, rebase or push across it, that brings the old history back
+    if ! tgit merge-base HEAD '@{u}' > /dev/null 2>&1; then
+        if (($(tgit log -1 --format=%ct '@{u}') > $(tgit log -1 --format=%ct HEAD))); then
+            ((DRY)) && note "terminal: github has a rewritten history, would offer to reset to it" && return 0
+            todo "terminal: github's history was rewritten: reset this clone to it (local edits backed up)" terminal_take_theirs n fixed
+        else
+            note "terminal: this clone has a rewritten history github doesnt have yet (force push pending), not syncing"
+        fi
+        return 0
+    fi
     # spinner verbs etc are merged by claude-merge.sh (adds and removals from both sides), never a git clash
     tgit checkout -q HEAD -- home/.claude/he-claude.json 2> /dev/null
     local mine theirs clash ahead behind
