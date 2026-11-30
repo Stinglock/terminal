@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 . lib/theme.sh
+# the public repo guard (.githooks/pre-push: refuses pushes that mention ~/.config/terminal/deny-words)
+git config core.hooksPath .githooks 2> /dev/null || true
 prof="$HOME/.config/he-profile.sh"
 fwd=""
 [ -f "$prof" ] && fwd=$(theme_sed "$prof")
