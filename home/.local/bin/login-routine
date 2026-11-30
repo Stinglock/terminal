@@ -1,0 +1,741 @@
+#!/usr/bin/env bash
+# login routine: glance, update, clean, git, health, to-do walk-through, summary, status board
+# usage: login-routine [--full | --quick] [--dry-run]
+#   default: update + clean on the first run of the day, git/health/to do/status every run
+#   --full: update + clean now too; --quick: skip update, clean and git
+# per-machine bits (update command, sites, extra checks) go in ~/.config/login-routine/config.sh
+
+{ # whole script in one block so bash parses it before running; editing it mid-run cant break a live login
+shopt -s nullglob
+STATE="$HOME/.local/state/login-routine"
+mkdir -p "$STATE"
+LOG="$STATE/last.log"
+: > "$LOG"
+
+E=$'\e' R=$'\e[0m' BOLD=$'\e[1m'
+TEAL='4;131;140' DARK='6;69;78' RED='237;83;22' GREEN='165;214;167' DIM='102;153;158' WHITE='255;255;255'
+fg() { printf '%s[38;2;%sm' "$E" "$1"; }
+bg() { printf '%s[48;2;%sm' "$E" "$1"; }
+
+MODE=auto DRY=0
+for a in "$@"; do
+    case $a in --full) MODE=full ;; --quick) MODE=quick ;; --dry-run) DRY=1 ;; esac
+done
+
+# ---------- output helpers ----------
+
+ago() {
+    local f="$STATE/$1.stamp" s
+    [ -f "$f" ] || { echo "first run"; return; }
+    s=$(($(date +%s) - $(stat -c %Y "$f")))
+    if ((s < 3600)); then echo "last run $((s / 60))m ago"
+    elif ((s < 172800)); then echo "last run $((s / 3600))h ago"
+    else echo "last run $((s / 86400))d ago"; fi
+}
+
+heading() {
+    printf '\n  %s%s%s %s %s%s%s %s%s%s\n' "$(bg $RED)" "$(fg $WHITE)" "$BOLD" "$1" "$R" "$(fg $RED)" $'' "$(fg $DIM)" "${2:-}" "$R"
+}
+note() { printf '   %s%s%s\n' "$(fg $DIM)" "$*" "$R"; }
+ok() { printf '   %s✓%s %s\n' "$(fg $GREEN)" "$R" "$*"; }
+
+dur() { local s=$1; ((s >= 60)) && echo "$((s / 60))m $((s % 60))s" || echo "${s}s"; }
+human() { numfmt --to=iec --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0}B"; }
+dir_bytes() { [ "$#" -eq 0 ] && { echo 0; return; }; sudo du -scb "$@" 2>/dev/null | tail -1 | cut -f1; }
+
+declare -A S
+sum() { S[$1]+="${S[$1]:+ · }$2"; }
+
+T_TEXT=() T_CMD=() T_DEF=() T_KIND=()
+# todo TEXT [CMD] [default y|n] [summary kind]; no CMD = reminder only
+todo() { T_TEXT+=("$1"); T_CMD+=("${2:-}"); T_DEF+=("${3:-y}"); T_KIND+=("${4:-fixed}"); }
+
+INT_HIT=0
+trap 'INT_HIT=1' INT
+
+COLS=$(tput cols 2> /dev/null || echo 100)
+rep() { local i; for ((i = 0; i < $2; i++)); do printf '%s' "$1"; done; }
+# progress bar from the last run's duration; bounces when there is none yet
+bar() { # ELAPSED EXPECTED
+    local w=16 f pos
+    if (($2 > 0)); then
+        f=$(($1 * w / $2)); ((f > w - 1)) && f=$((w - 1))
+        printf '%s%s%s%s%s' "$(fg $RED)" "$(rep ━ $f)" "$(fg $DIM)" "$(rep ━ $((w - f)))" "$R"
+    else
+        pos=$(($1 % (2 * (w - 4)))); ((pos > w - 4)) && pos=$((2 * (w - 4) - pos))
+        printf '%s%s%s%s%s%s%s' "$(fg $DIM)" "$(rep ━ $pos)" "$(fg $RED)" "━━━━" "$(fg $DIM)" "$(rep ━ $((w - 4 - pos)))" "$R"
+    fi
+}
+# live "bar label… last log line" while a step runs
+ticker() { # LABEL EXPECTED_SECONDS
+    local l t0=$SECONDS el
+    while sleep 0.5; do
+        el=$((SECONDS - t0))
+        l=$(tail -c 400 "$LOG" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -v -e '^[[:space:]]*$' -e '^== ' | tail -1 | cut -c1-$((COLS - ${#1} - 34)))
+        printf '\r%s[K   %s %s%s… %s %s%s' "$E" "$(bar $el "$2")" "$(fg $DIM)" "$1" "$(dur $el)" "$l" "$R"
+    done
+}
+
+# step NAME LABEL CMD...: runs CMD in this shell, output to $LOG, ctrl+c skips it
+step() {
+    local name=$1 label=$2 t0=$SECONDS rc t
+    shift 2
+    INT_HIT=0
+    if ((DRY)) && [ -z "${RO:-}" ]; then note "$label: $*"; return 0; fi
+    printf '   %s%s…%s' "$(fg $DIM)" "$label" "$R"
+    ticker "$label" "$(cat "$STATE/$name.dur" 2> /dev/null || echo 0)" &
+    local tp=$!
+    { echo "== $label"; "$@"; } >> "$LOG" 2>&1 < /dev/null
+    rc=$?
+    kill $tp 2> /dev/null
+    wait $tp 2> /dev/null
+    t=$(dur $((SECONDS - t0)))
+    printf '\r%s[K' "$E"
+    if ((INT_HIT || rc == 130)); then
+        note "$label skipped (ctrl+c)"; sum left "$label"; return 1
+    elif ((rc == 0)); then
+        printf '   %s✓%s %s %sdone in %s%s\n' "$(fg $GREEN)" "$R" "$label" "$(fg $DIM)" "$t" "$R"
+        touch "$STATE/$name.stamp"
+        echo $((SECONDS - t0)) > "$STATE/$name.dur"
+    else
+        printf '   %s✗%s %s %sfailed after %s, see %s%s\n' "$(fg $RED)" "$R" "$label" "$(fg $DIM)" "$t" "$LOG" "$R"
+        sum failed "$label"
+    fi
+    return $rc
+}
+look() { RO=1 step "$@"; }
+
+# ---------- welcome ----------
+# one dim line in place of Ubuntu's login banner (~/.hushlogin hides that): os version, the login before this
+# one (ssh journal, readable by the adm group), and updates waiting. a part it cant work out is left out
+welcome() {
+    local os="" last="" upd="" parts=() p out=""
+    # VERSION_ID is "26.04"; the point release is in VERSION ("26.04.1 LTS (...)")
+    [ -r /etc/os-release ] && os=$(. /etc/os-release; v=${VERSION%% *}; echo "${NAME:-} ${v:-$VERSION_ID}")
+    # the newest is this login: take the one before it (sorted, the journal can hand them back out of order)
+    last=$(journalctl -u ssh -q --no-pager -o short-iso -g "Accepted [a-z-]+ for $USER from" -n 2 2> /dev/null | sort | head -1 \
+        | sed -nE 's/^([0-9-]+)T([0-9]+:[0-9]+).* from ([^ ]+) .*/\1 \2 \3/p')
+    if [ -n "$last" ]; then
+        read -r d t ip <<< "$last"
+        last="last login $(date -d "$d" +%a) $t from $ip"
+        [ "$d" = "$(date +%F)" ] && last="last login today $t from $ip"
+    fi
+    if [ -x /usr/lib/update-notifier/apt-check ]; then
+        IFS=';' read -r a sec < <(/usr/lib/update-notifier/apt-check 2>&1)
+        ((${a:-0} > 0)) && upd="$a updates" && ((${sec:-0} > 0)) && upd+=" ($sec security)"
+    fi
+    for p in "$os" "$last" "$upd"; do [ -n "$p" ] && parts+=("$p"); done
+    ((${#parts[@]})) || return 0
+    out=${parts[0]}; for p in "${parts[@]:1}"; do out+=" · $p"; done
+    printf '\n  %s%s%s\n' "$(fg $DIM)" "$out" "$R"
+}
+
+# ---------- glance ----------
+
+glance() {
+    local up load mem disk ctr segs i out=""
+    up=$(uptime -p | sed 's/^up //; s/ weeks\?/w/; s/ days\?/d/; s/ hours\?/h/; s/ minutes\?/m/; s/,//g')
+    load=$(cut -d' ' -f1 /proc/loadavg)
+    mem=$(free -m | awk '/^Mem/{ if ($2 < 4096) print $3 "/" $2 "M"; else printf "%.0f/%.0fG\n", $3 / 1024, $2 / 1024 }')   # small boxes in MB
+    disk=$(df --output=avail,size / | awk 'NR==2{printf "%d%%", $1*100/$2}')
+    ctr=$(docker ps -q 2>/dev/null | wc -l)
+    local off
+    off=$(/usr/local/bin/shutdown-target 2> /dev/null)
+    segs=($''" $(hostname -s)" "up $up" $''" $load" $''" $mem" $'\U000f02ca'" $disk" $''" $ctr")
+    [ -n "$off" ] && segs+=($'\u23fb'" $(date -d "@$off" +%H:%M)")
+    for i in "${!segs[@]}"; do
+        ((i)) && out+=" $(fg $DARK)"$''"$(fg $WHITE) "
+        out+="${segs[$i]}"
+    done
+    printf '\n  %s%s %s %s%s%s%s\n' "$(bg $TEAL)" "$(fg $WHITE)" "$out" "$R" "$(fg $TEAL)" $'' "$R"
+}
+
+# ---------- update ----------
+
+pkg_snapshot() { dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null | LC_ALL=C sort; }
+
+deb_install() { # NAME URL: download a github release .deb and install it
+    local f
+    f=$(mktemp --suffix=.deb)
+    curl -fsSL -o "$f" "$2" && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$f"
+    local rc=$?
+    rm -f "$f"
+    [ $rc = 0 ] && sum updated "installed $1"
+    return $rc
+}
+
+# terminal tools live outside $HOME, so a new base image drops them
+shell_tools() {
+    local apt=() p
+    for p in bat fzf jq; do dpkg -s "$p" > /dev/null 2>&1 || apt+=("$p"); done
+    if [ ${#apt[@]} -gt 0 ]; then
+        sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "${apt[@]}" && sum updated "installed ${apt[*]}"
+    fi
+    dpkg -s vivid > /dev/null 2>&1 || deb_install vivid https://github.com/sharkdp/vivid/releases/download/v0.11.1/vivid_0.11.1_amd64.deb
+    # the lsd snap is old and sandboxed, the aliases want the .deb
+    dpkg -s lsd > /dev/null 2>&1 || deb_install lsd https://github.com/lsd-rs/lsd/releases/download/v1.2.0/lsd_1.2.0_amd64.deb
+}
+
+stage_update() {
+    heading update "$(ago update)"
+    local before n
+    before=$(pkg_snapshot)
+    step update "$UPDATE_LABEL" box_update
+    box_update_extra
+    ((HE_TOOLS)) && step tools "bat fzf jq vivid lsd" shell_tools
+    n=$(LC_ALL=C comm -13 <(echo "$before") <(pkg_snapshot) | grep -c .)
+    ((n)) && sum updated "apt: $n packages"
+}
+
+# ---------- clean ----------
+
+auto_clean() {
+    sudo journalctl --vacuum-time=14d
+    sudo find /var/crash -type f -mtime +7 -delete
+    if command -v snap > /dev/null; then
+        snap list --all | awk '/disabled/{print $1, $3}' | while read -r n r; do sudo snap remove "$n" --revision="$r"; done
+    fi
+    return 0
+}
+
+remove_worktree() {
+    local repo="$1" wt="$2" branch="$3" delete_branch="$4" project
+    project="$(basename "$wt" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')"
+    command -v docker > /dev/null && docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f > /dev/null
+    git -C "$repo" worktree remove --force "$wt" || return 1
+    if [ "$delete_branch" = 1 ] && [ "$branch" != HEAD ]; then
+        git -C "$repo" branch -D "$branch" > /dev/null
+    fi
+}
+
+scan_worktrees() {
+    command -v gh > /dev/null || return 0
+    local repo
+    for repo in "$REPO_ROOT"/*/; do
+        repo="${repo%/}"
+        [ -d "$repo/.git" ] || continue
+        git -C "$repo" worktree prune
+
+        local wts=() branches=() owner name fields="" k prs=""
+        mapfile -t wts < <(git -C "$repo" worktree list --porcelain | awk '/^worktree /{print substr($0, 10)}' | tail -n +2)
+        [ "${#wts[@]}" -gt 0 ] || continue
+        read -r owner name < <(git -C "$repo" remote get-url origin 2> /dev/null \
+            | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##; s#/# #')
+
+        for k in "${!wts[@]}"; do
+            branches[k]="$(git -C "${wts[$k]}" rev-parse --abbrev-ref HEAD)"
+            if [[ "${branches[$k]}" =~ ^review-([0-9]+)$ ]]; then
+                fields+=" w$k: pullRequest(number: ${BASH_REMATCH[1]}) { number state headRefOid }"
+            elif [ "${branches[$k]}" != HEAD ]; then
+                fields+=" w$k: pullRequests(headRefName: \"${branches[$k]}\", first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number state headRefOid } }"
+            fi
+        done
+        if [ -n "$fields" ] && [ -n "${name:-}" ]; then
+            prs="$(gh api graphql -f query="{ repository(owner: \"$owner\", name: \"$name\") { $fields } }" \
+                --jq '.data.repository | to_entries[] | (.value.nodes[0]? // .value) as $p | select($p)
+                    | "\(.key | ltrimstr("w")) \($p.number) \($p.state) \($p.headRefOid)"' 2> /dev/null)"
+        fi
+
+        for k in "${!wts[@]}"; do
+            local wt="${wts[$k]}" branch="${branches[$k]}" head changes untracked unpushed state number oid label work=""
+            head="$(git -C "$wt" rev-parse HEAD)"
+            changes="$(git -C "$wt" status --porcelain --untracked-files=no | wc -l)"
+            untracked="$(git -C "$wt" status --porcelain | grep '^??' | grep -cvxE '\?\? (vendor|node_modules|public/build)/?')"
+            unpushed="$(git -C "$wt" rev-list --count HEAD --not --remotes)"
+            state=NONE number="" oid=""
+            read -r _ number state oid < <(echo "$prs" | awk -v k="$k" '$1 == k')
+            if [ "$head" = "$oid" ] || { [ -n "$oid" ] && git -C "$wt" merge-base --is-ancestor HEAD "$oid" 2> /dev/null; }; then
+                unpushed=0
+            fi
+            label="$(basename "$wt")"
+            [ -n "$number" ] && label="$label (#$number ${state,,})" || label="$label (no pr)"
+            [ "$changes" -gt 0 ] && work+="$changes changed, "
+            [ "$untracked" -gt 0 ] && work+="$untracked untracked, "
+            [ "$unpushed" -gt 0 ] && work+="$unpushed unpushed, "
+            work="${work%, }"
+
+            if [[ "$state" =~ ^(MERGED|CLOSED)$ ]] && [ -z "$work" ]; then
+                todo "worktree $label: remove it + branch" "$(printf 'remove_worktree %q %q %q 1' "$repo" "$wt" "$branch")" y deleted
+            elif [[ "$state" =~ ^(MERGED|CLOSED)$ ]]; then
+                todo "worktree $label has local work: $work"
+            fi
+        done
+    done
+}
+
+scan_docker_volumes() {
+    command -v docker > /dev/null || return 0
+    local rows old_ids count bytes mounts=() v
+    rows="$(for v in $(docker volume ls -qf dangling=true 2> /dev/null); do
+        echo "$(docker volume inspect -f '{{.CreatedAt}}' "$v") $v"
+    done | sort -r)"
+    old_ids="$(echo "$rows" | tail -n +3 | awk 'NF{print $NF}')"
+    count="$(printf '%s' "$old_ids" | grep -c .)"
+    [ "$count" -gt 0 ] || return 0
+    for v in $old_ids; do mounts+=("$(docker volume inspect -f '{{.Mountpoint}}' "$v")"); done
+    bytes="$(dir_bytes "${mounts[@]}")"
+    # dangling = no container mounts it right now, which is also true of caches and data between runs: always ask
+    todo "$count docker volumes no container uses, $(human "$bytes"): $(echo "$old_ids" | paste -sd' ') (keeps newest 2)" "docker volume rm $(echo "$old_ids" | tr '\n' ' ')" n deleted
+}
+
+scan_disk() {
+    local d cur prev
+    local aws_dir=/opt/aws-cli/v2 aws_old=()
+    if [ -d "$aws_dir" ]; then
+        cur="$(basename "$(readlink -f "$aws_dir/current")")"
+        prev="$(find "$aws_dir" -mindepth 1 -maxdepth 1 ! -name current ! -name "$cur" -printf '%f\n' | sort -V | tail -1)"
+        for d in "$aws_dir"/*; do
+            d=$(basename "$d")
+            [ "$d" = current ] || [ "$d" = "$cur" ] || [ "$d" = "$prev" ] || aws_old+=("$aws_dir/$d")
+        done
+    fi
+    [ "${#aws_old[@]}" -gt 0 ] && todo "${#aws_old[@]} old aws-cli versions, $(human "$(dir_bytes "${aws_old[@]}")")" "sudo rm -rf $(printf '%q ' "${aws_old[@]}")" y cleaned
+
+    local jb_old=() newest
+    newest="$(printf '%s\n' ~/.cache/JetBrains/PhpStorm20* ~/.config/JetBrains/PhpStorm20* | sed -E 's/.*(PhpStorm[0-9.]+).*/\1/' | sort -uV | tail -1)"
+    if [ -n "$newest" ]; then
+        for d in ~/.cache/JetBrains/PhpStorm20* ~/.config/JetBrains/PhpStorm20* ~/.local/share/JetBrains/PhpStorm20*; do
+            [[ "$(basename "$d")" == "$newest" ]] || jb_old+=("$d")
+        done
+    fi
+    [ "${#jb_old[@]}" -gt 0 ] && todo "old phpstorm versions (keeps $newest), $(human "$(dir_bytes "${jb_old[@]}")")" "rm -rf $(printf '%q ' "${jb_old[@]}")" y cleaned
+
+    local caches=() cb
+    for d in ~/.cache/yarn ~/.npm/_cacache ~/.cache/composer; do [ -e "$d" ] && caches+=("$d"); done
+    if [ "${#caches[@]}" -gt 0 ]; then
+        cb="$(dir_bytes "${caches[@]}")"
+        [ "$cb" -gt 1073741824 ] && todo "yarn / npm / composer caches, $(human "$cb")" "rm -rf $(printf '%q ' "${caches[@]}")" y cleaned
+    fi
+
+    if command -v k3s > /dev/null; then
+        local used id size kb=0 kc=0
+        used="$(sudo k3s crictl ps -a -o json 2> /dev/null | grep -oE '"imageRef": *"[^"]+"' | grep -oE 'sha256:[0-9a-f]+' | sort -u)"
+        while read -r id size; do
+            [ -z "$id" ] && continue
+            grep -q "$id" <<< "$used" && continue
+            kb=$((kb + size)) kc=$((kc + 1))
+        done < <(sudo k3s crictl images -o json 2> /dev/null | jq -r '.images[] | "\(.id) \(.size)"')
+        [ "$kc" -gt 0 ] && todo "$kc unused k3s images, ~$(human "$kb")" "sudo k3s crictl --timeout 5m rmi --prune" y cleaned
+    fi
+    return 0
+}
+
+stage_clean() {
+    heading clean "$(ago clean)"
+    local before after
+    before=$(df --output=avail -B1 / | tail -1)
+    step clean "journal, crash dumps, old snaps" auto_clean
+    box_clean_extra
+    look scan-worktrees "worktrees" scan_worktrees
+    look scan-docker "docker volumes" scan_docker_volumes
+    look scan-disk "disk" scan_disk
+    after=$(df --output=avail -B1 / | tail -1)
+    ((after > before + 10485760)) && sum cleaned "auto $(human $((after - before)))"
+}
+
+# ---------- git ----------
+
+GIT_NOTES=()
+scan_git() {
+    local repos=() pids=() r br track n wt_branches
+    for r in "$REPO_ROOT"/*/; do [ -d "$r/.git" ] && repos+=("${r%/}"); done
+    for r in "${repos[@]}"; do
+        git -C "$r" remote get-url origin > /dev/null 2>&1 || continue
+        GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' timeout 60 \
+            git -C "$r" -c credential.helper='!gh auth git-credential' fetch --prune --quiet &
+        pids+=($!)
+    done
+    ((${#pids[@]})) && wait "${pids[@]}"
+    for r in "${repos[@]}"; do
+        local gone=() name
+        name=$(basename "$r")
+        wt_branches=$(git -C "$r" worktree list --porcelain | awk '/^branch /{sub("refs/heads/", "", $2); print $2}')
+        while read -r br track; do
+            grep -qxF "$br" <<< "$wt_branches" && [ "$track" != "[gone]" ] && continue
+            case $track in
+                "[gone]") grep -qxF "$br" <<< "$wt_branches" || gone+=("$br") ;;
+                "[ahead "*"]") [[ $track == *behind* ]] || todo "$name: $br has ${track//[^0-9]/} unpushed commits" "git -C $(printf %q "$r") push origin $(printf %q "$br")" n pushed ;;
+            esac
+        done < <(git -C "$r" for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads)
+        [ "${#gone[@]}" -gt 0 ] && todo "$name: ${#gone[@]} branches with deleted remotes (${gone[*]})" "git -C $(printf %q "$r") branch -D $(printf '%q ' "${gone[@]}")" y deleted
+        n=$(git -C "$r" status --porcelain --untracked-files=no | wc -l)
+        ((n)) && [ "$r" != "$DOTFILES" ] && [ "$r" != "$TERMINAL" ] && GIT_NOTES+=("$name: $n changed files")
+    done
+    return 0
+}
+
+# shared terminal repo: push local edits, or pull + install what other machines pushed
+tgit() { GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$TERMINAL" "$@"; }
+t_commit() { [ -z "$(tgit status --porcelain)" ] || { tgit add -A && tgit commit -qm "$(hostname -s): sync $(date +%F)"; }; }
+# push this machine's edits on top of the other machine's
+terminal_push() {
+    t_commit || return 1
+    if ! tgit pull --rebase -q; then tgit rebase --abort; return 1; fi
+    tgit push -q && "$TERMINAL/install.sh"
+}
+# conflict: this machine's version wins for the clashing files, then push
+terminal_keep_mine() {
+    t_commit || return 1
+    if ! tgit pull --rebase -X theirs -q; then tgit rebase --abort; return 1; fi
+    tgit push -q && "$TERMINAL/install.sh"
+}
+# conflict: drop this machine's edits (install.sh backs them up first) and take the other machine's
+terminal_take_theirs() {
+    tgit fetch -q && tgit reset -q --hard '@{u}' && tgit clean -qfd home && "$TERMINAL/install.sh"
+}
+scan_terminal() {
+    [ -x "$TERMINAL/sync.sh" ] || return 0
+    "$TERMINAL/sync.sh"
+    tgit rev-parse --abbrev-ref '@{u}' > /dev/null 2>&1 || return 0   # no remote yet
+    # public repo: commits use the noreply address of whoever is signed in to gh, never a real email
+    if ((TERMINAL_PUSH && !DRY)) && [ -z "$(tgit config --local user.email)" ] && command -v gh > /dev/null; then
+        local gid glogin
+        read -r gid glogin < <(timeout 8 gh api user -q '"\(.id) \(.login)"' 2> /dev/null)
+        [ -n "$gid" ] && tgit config user.email "$gid+$glogin@users.noreply.github.com" && tgit config user.name "$glogin" \
+            && sum fixed "terminal: commits now use the github noreply address"
+    fi
+    tgit fetch -q || return 1
+    # spinner verbs etc are merged by claude-merge.sh (adds and removals from both sides), never a git clash
+    tgit checkout -q HEAD -- home/.claude/he-claude.json 2> /dev/null
+    local mine theirs clash ahead behind
+    mine=$( { tgit diff --name-only '@{u}...HEAD'; tgit status --porcelain | cut -c4-; } | sort -u)
+    theirs=$(tgit diff --name-only 'HEAD...@{u}' | sort -u)
+    clash=$(comm -12 <(echo "$mine") <(echo "$theirs") | grep . | sed 's#^home/##; s#.*/##' | paste -sd, | sed 's/,/, /g')
+    behind=$(tgit rev-list --count 'HEAD..@{u}')
+    if ((DRY)); then   # --dry-run looks, never pulls or pushes
+        ((behind)) && note "terminal: would pull $behind changes from your other machines"
+        [ -n "$mine" ] && note "terminal: would push $(echo "$mine" | grep -c .) local changes"
+        return 0
+    fi
+    if [ -n "$clash" ] && ((!TERMINAL_PUSH)); then
+        todo "terminal: $clash changed here and upstream (pull-only box): take upstream (yours backed up)" terminal_take_theirs n fixed
+        return 0
+    fi
+    if [ -n "$clash" ]; then
+        todo "terminal: both machines changed $clash: keep this machine's version" terminal_keep_mine n pushed
+        todo "terminal: both machines changed $clash: take the other machine's (yours backed up)" terminal_take_theirs n fixed
+        return 0
+    fi
+    if ((behind)); then
+        # other machine's edits touch different files: bring them in, keep local edits as they are
+        tgit stash -q -u 2> /dev/null; local stashed=$?
+        tgit merge -q --ff-only '@{u}' || tgit rebase -q '@{u}' || { tgit rebase --abort 2> /dev/null; ((stashed)) || tgit stash pop -q; return 1; }
+        ((stashed)) || tgit stash pop -q
+        "$TERMINAL/install.sh"
+        sum updated "terminal: $behind changes from your other machines"
+    fi
+    "$TERMINAL/claude-merge.sh" > /dev/null   # fold this machine's spinner edits back into the shared file
+    ahead=$(tgit rev-list --count '@{u}..HEAD')
+    if [ -n "$(tgit status --porcelain)" ] || ((ahead)); then
+        # no clash: share local tweaks straight away so every machine gets them
+        local files
+        files=$(echo "$mine" | grep -c .)
+        if ((!TERMINAL_PUSH)); then
+            todo "terminal: $files shared files edited here, not pushed (pull-only box: make the change on another machine)" terminal_take_theirs n fixed
+        elif terminal_push; then sum pushed "terminal: $files files to your other machines"
+        else todo "terminal: couldn't push $files local changes, retry" terminal_push y pushed; fi
+    fi
+    return 0
+}
+
+scan_dotfiles() {
+    [ -x "$DOTFILES/sync.sh" ] || return 0
+    "$DOTFILES/sync.sh" > /dev/null
+    local n
+    n=$(git -C "$DOTFILES" status --porcelain | wc -l)
+    ((n)) && todo "dotfiles: $n changed files, commit + push" \
+        "git -C $(printf %q "$DOTFILES") add -A && git -C $(printf %q "$DOTFILES") commit -qm 'sync $(date +%F)' && git -C $(printf %q "$DOTFILES") push -q" y pushed
+    return 0
+}
+
+stage_git() {
+    heading git "$(ago git)"
+    look terminal "terminal sync" scan_terminal
+    look dotfiles "dotfiles sync" scan_dotfiles
+    look git "fetch + scan ${REPO_ROOT/#$HOME/\~}" scan_git
+    local l
+    for l in "${GIT_NOTES[@]}"; do note "$l"; done
+}
+
+# ---------- health ----------
+
+# unused images whose build is over 30 days old, that a registry can give back: never a locally built
+# image (no repo digest: rollback tags, local mcp builds) and never one ~/.claude.json runs (mcp servers
+# start on demand, so they look unused). prints image ids
+old_images() {
+    command -v docker > /dev/null || return 0
+    local used keep id created digs tags dg cutoff
+    cutoff=$(($(date +%s) - 2592000))
+    used=$(docker ps -aq | xargs -r docker inspect -f '{{.Image}}' | sort -u)
+    keep=$(jq -r '[.mcpServers // {}, (.projects // {} | .[] | .mcpServers // {})] | .[] | .[] | (.args // [])[]' ~/.claude.json 2> /dev/null)
+    while read -r id; do
+        grep -qxF "$id" <<< "$used" && continue
+        read -r created digs tags dg < <(docker image inspect -f '{{.Created}} {{len .RepoDigests}} {{join .RepoTags ","}}, {{join .RepoDigests ","}}' "$id")
+        ((${digs:-0} > 0)) || continue
+        (($(date -d "$created" +%s) < cutoff)) || continue
+        local t hit=0
+        for t in ${tags//,/ } ${dg//,/ }; do grep -qxF "$t" <<< "$keep" && hit=1; done
+        ((hit)) || echo "$id"
+    done < <(docker images -q --no-trunc | sort -u)
+}
+
+scan_health() {
+    local u n days end
+    while read -r u; do [ -n "$u" ] && todo "unit $u failed" "sudo systemctl restart $u" y restarted; done < <(systemctl --failed --no-legend --plain | awk '{print $1}')
+    while read -r u; do [ -n "$u" ] && todo "user unit $u failed" "systemctl --user restart $u" y restarted; done < <(systemctl --user --failed --no-legend --plain 2> /dev/null | awk '{print $1}')
+    while read -r u; do [ -n "$u" ] && todo "container $u unhealthy" "docker restart $u" y restarted; done < <(docker ps --filter health=unhealthy --format '{{.Names}}' 2> /dev/null)
+    n=$(df --output=avail,size / | awk 'NR==2{printf "%d", $1*100/$2}')
+    ((n < 15)) && todo "disk low: $n% free on /"
+    [ -n "$CERT_HOST" ] && end=$(echo | timeout 5 openssl s_client -connect "$CERT_HOST:443" -servername "$CERT_HOST" 2> /dev/null | openssl x509 -noout -enddate 2> /dev/null | cut -d= -f2)
+    if [ -n "$end" ]; then
+        days=$((($(date -d "$end" +%s) - $(date +%s)) / 86400))
+        ((days < 7)) && todo "$CERT_HOST cert expires in $days days${CERT_FIX:+: $CERT_FIX}"
+    fi
+    local ns pod st
+    while read -r ns pod st; do
+        todo "pod $pod is $st" "kubectl delete pod -n $ns $pod" y restarted
+    done < <(kubectl get pods -A --no-headers --request-timeout=5s 2> /dev/null \
+        | awk '$4 ~ /CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError|^Error$/ {print $1, $2, $4}')
+    local old=() id bytes=0
+    mapfile -t old < <(old_images)
+    for id in "${old[@]}"; do bytes=$((bytes + $(docker image inspect -f '{{.Size}}' "$id" 2> /dev/null || echo 0))); done
+    ((bytes > 1000000000)) && todo "docker: ${#old[@]} unused images built over 30 days ago, $(human "$bytes") (all re-pullable)" \
+        "docker rmi -f ${old[*]} > /dev/null && docker builder prune -af --filter until=168h" y cleaned
+    box_health
+    [ -f /var/run/reboot-required ] && todo "reboot needed to finish updates" REBOOT n
+    return 0
+}
+
+stage_health() {
+    heading health
+    local before=${#T_TEXT[@]}
+    look health "checks" scan_health > /dev/null
+    if ((${#T_TEXT[@]} == before)); then ok "all good"; else note "$((${#T_TEXT[@]} - before)) problems, see to do"; fi
+}
+
+# ---------- to do + walk-through ----------
+
+REBOOT=0
+ask() { # ask PROMPT DEFAULT(y|n)
+    local r hint='[Y/n]'
+    [ "$2" = n ] && hint='[y/N]'
+    read -r -p "   $BOLD$1 $hint$R " r || r=n
+    [ -z "$r" ] && r=$2
+    [[ ${r,,} == y* ]]
+}
+
+todo_end() {
+    local n=${#T_TEXT[@]} i fixable=0 mode cmd
+    heading "to do" "$( ((n)) && echo "$n items" || echo nothing)"
+    ((n)) || return 0
+    for i in "${!T_TEXT[@]}"; do
+        printf '   %s%2d%s %s' "$(fg $RED)" $((i + 1)) "$R" "${T_TEXT[$i]}"
+        [ -n "${T_CMD[$i]}" ] && { printf '  %s[fixable]%s' "$(fg $DIM)" "$R"; fixable=$((fixable + 1)); }
+        echo
+    done
+    if ((!fixable)); then
+        for i in "${!T_TEXT[@]}"; do sum left "${T_TEXT[$i]}"; done
+        return 0
+    fi
+
+    trap 'echo; exit 130' INT
+    echo
+    local ones="ones"
+    ((fixable == 1)) && ones="one"
+    read -r -p "   ${BOLD}Fix the $fixable fixable $ones? [Y]es  [n]o  [m]anual$R " mode || mode=n   # no input (eof) means no
+    case ${mode,,} in n*) mode=n ;; m*) mode=m ;; *) mode=y ;; esac
+    for i in "${!T_TEXT[@]}"; do
+        cmd=${T_CMD[$i]}
+        if [ -z "$cmd" ] || [ $mode = n ]; then
+            sum left "${T_TEXT[$i]}"; continue
+        fi
+        # yes runs everything, but pushes and reboots still ask
+        if [ $mode = m ] || [ "${T_DEF[$i]}" = n ]; then
+            printf '\n   %s%2d%s %s\n' "$(fg $RED)" $((i + 1)) "$R" "${T_TEXT[$i]}"
+            [ "$cmd" = REBOOT ] || note "$cmd"
+            ask "run it?" "${T_DEF[$i]}" || { sum left "${T_TEXT[$i]}"; continue; }
+        fi
+        if [ "$cmd" = REBOOT ]; then REBOOT=1; continue; fi
+        if ((DRY)); then note "would run: $cmd"; continue; fi
+        if { echo "== fix: $cmd"; eval "$cmd"; } >> "$LOG" 2>&1 < /dev/null; then
+            sum "${T_KIND[$i]}" "${T_TEXT[$i]%%:*}"
+        else
+            printf '   %s✗%s failed, see %s\n' "$(fg $RED)" "$R" "$LOG"
+            sum failed "${T_TEXT[$i]%%:*}"
+        fi
+    done
+    trap 'INT_HIT=1' INT
+}
+
+report_end() {
+    local k any=0
+    for k in updated cleaned deleted pushed restarted fixed failed left; do [ -n "${S[$k]}" ] && any=1; done
+    ((any)) || return 0
+    heading summary "what this login did"
+    for k in updated cleaned deleted pushed restarted fixed failed left; do
+        [ -n "${S[$k]}" ] || continue
+        local col=$GREEN
+        [ $k = failed ] && col=$RED
+        [ $k = left ] && col=$DIM
+        printf '   %s%-10s%s %s\n' "$(fg "$col")" "$k" "$R" "${S[$k]}"
+    done
+}
+
+# ---------- status board ----------
+
+declare -A G
+GO=() CHECKS=0 FAILS=0
+mark() { # mark GROUP OK(1|0) LABEL
+    [[ " ${GO[*]} " == *" $1 "* ]] || GO+=("$1")
+    CHECKS=$((CHECKS + 1))
+    if (($2)); then G[$1]+="$(fg $GREEN)✓$R $3  "; else G[$1]+="$(fg $RED)✗$R $3  "; FAILS=$((FAILS + 1)); fi
+}
+st_unit() { systemctl is-active --quiet "$2"; mark "$1" $((!$?)) "${3:-$2}"; }
+st_timer() { # GROUP UNIT LABEL MAX_HOURS
+    local last res
+    last=$(date -d "$(systemctl show -p LastTriggerUSec --value "$2.timer")" +%s 2> /dev/null || echo 0)
+    res=$(systemctl show -p Result --value "$2.service")
+    [ "$res" = success ] && (($(date +%s) - last < $4 * 3600))
+    mark "$1" $((!$?)) "$3"
+}
+st_cmd() { local g=$1 l=$2; shift 2; timeout 5 "$@" > /dev/null 2>&1; mark "$g" $((!$?)) "$l"; }
+
+HTTP_DIR=$(mktemp -d)
+http_start() { # NAME URL: curl in the background, judged later by st_http
+    curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$2" > "$HTTP_DIR/$1" 2> /dev/null &
+}
+st_http() { # GROUP NAME CODES
+    local code
+    code=$(cat "$HTTP_DIR/$2" 2> /dev/null)
+    [[ " $3 " == *" $code "* ]]
+    mark "$1" $((!$?)) "$2"
+}
+
+status_end() {
+    local s ctx
+    local pids=()
+    for s in "${SITES[@]}"; do http_start "${s%%=*}" "${s#*=}"; pids+=($!); done
+    heading status "everything that should be running"
+    st_unit services docker
+    st_unit services ssh
+    st_unit services cron
+    box_status
+    if command -v kubectl > /dev/null && ctx=$(kubectl config current-context 2> /dev/null); then
+        st_cmd k8s "$ctx" kubectl --request-timeout=4s get --raw=/readyz
+    fi
+    command -v gh > /dev/null && st_cmd auth gh gh auth status
+    ((${#pids[@]})) && wait "${pids[@]}"
+    for s in "${SITES[@]}"; do st_http sites "${s%%=*}" "200 301 302 401 403"; done
+    rm -rf "$HTTP_DIR"
+    local prs
+    local org=${PR_ORG:+ org:$PR_ORG}
+    ((PR_LINE)) && command -v gh > /dev/null && prs=$(timeout 8 gh api graphql -f query="{ mine: search(query: \"is:pr is:open author:@me$org\", type: ISSUE, first: 50) { nodes { ... on PullRequest { isDraft reviewDecision } } } reviews: search(query: \"is:pr is:open review-requested:@me$org\", type: ISSUE) { issueCount } }" \
+        --jq '.data | [(.mine.nodes | map(select(.isDraft | not)) | length), (.mine.nodes | map(select(.reviewDecision == "APPROVED" and (.isDraft | not))) | length), (.mine.nodes | map(select(.isDraft)) | length), .reviews.issueCount] | @tsv' 2> /dev/null)
+    if [ -n "$prs" ]; then
+        local open appr draft rev
+        read -r open appr draft rev <<< "$prs"
+        GO+=(prs)
+        G[prs]="$open open · $(fg $GREEN)$appr approved$R · $(fg $DIM)$draft drafts$R · $rev reviews waiting on you"
+    fi
+    box_board_end   # per-machine info lines (GO+=(name); G[name]="..."), shown last
+    for s in "${GO[@]}"; do printf '   %s%-9s%s %s\n' "$(fg $DIM)" "$s" "$R" "${G[$s]}"; done
+    if ((FAILS)); then note "$FAILS of $CHECKS checks failed"; else note "all $CHECKS checks passed"; fi
+}
+
+# ---------- per-machine config (defaults are a generic ubuntu box) ----------
+
+REPO_ROOT="$HOME/src"
+DOTFILES="$HOME/src/dotfiles"
+TERMINAL="$HOME/src/terminal"   # shared generic setup, synced both ways
+STANDUP=1       # haiku standup: shown at the top; a fresh one is written in the background for next time
+TERMINAL_PUSH=1 # 0 = pull-only: never push the terminal repo from this machine (internet-facing boxes)
+HE_TOOLS=1      # 0 = dont install bat fzf jq vivid lsd on update days
+SUDO_EVERY_LOGIN=0   # 1 = ask for sudo every login, not just on update days (box_health needs root)
+SITES=()        # name=url, judged ok on 200/301/302/401/403
+PR_ORG=""       # limit the pr line to one github org
+WELCOME=1       # 0 = no welcome line (os, last login, updates) at the top
+PR_LINE=1       # 0 = no pr line on the status board (machines with no prs, like home)
+CERT_HOST=""    # warn when this host's tls cert is under 7 days
+CERT_FIX=""
+UPDATE_LABEL="apt + snap + flatpak"
+box_update() {
+    sudo apt-get -qq update && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o Dpkg::Options::=--force-confold full-upgrade -y \
+        && sudo apt-get -qq autoremove -y && sudo apt-get -qq clean || return 1
+    if command -v snap > /dev/null; then sudo snap refresh || return 1; fi
+    if command -v flatpak > /dev/null; then flatpak update -y --noninteractive || return 1; fi
+}
+box_update_extra() { :; }
+box_clean_extra() { :; }   # extra clean steps (step NAME LABEL CMD...)
+box_health() { :; }        # extra health checks: add todo items
+box_status() { :; }
+box_board_end() { :; }    # extra info lines at the end of the status board: GO+=(name); G[name]="text"
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/he-profile.sh" ] && . "$HOME/.config/he-profile.sh"   # machine profile defaults (wire.sh)
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/login-routine/config.sh" ] && . "$HOME/.config/login-routine/config.sh"
+
+# ---------- run ----------
+
+show_standup() { # FILE NOTE
+    heading standup "$2"
+    while read -r l; do printf '   %s%-10s%s %s\n' "$(fg $DIM)" "${l%%:*}" "$R" "${l#*: }"; done < "$1"
+}
+# fresh standup in the background (detached, no wait): shown at the top of the next login
+if ((STANDUP && !DRY)) && command -v login-standup > /dev/null; then
+    setsid -f bash -c 'login-standup "$1" > "$2.new" 2> /dev/null < /dev/null && [ -s "$2.new" ] && mv "$2.new" "$2"' _ "$REPO_ROOT" "$STATE/standup.txt"
+fi
+
+# update + clean once a day unless forced
+UPDATE=0
+[ "$MODE" = full ] && UPDATE=1
+[ "$MODE" = auto ] && [ "$(cat "$STATE/full-day" 2> /dev/null)" != "$(date +%F)" ] && UPDATE=1
+
+# at login: say what's about to happen; any key starts now, f forces the full run, ctrl+c skips (exit 3)
+if [ -n "${LOGIN_DONE:-}" ] && [ -t 0 ] && ((!DRY)); then
+    trap 'printf "\r%s[K   %slogin routine skipped%s\n" "$E" "$(fg $DIM)" "$R"; exit 3' INT
+    for i in 5 4 3 2 1; do
+        plan="git sync, health check, to do, status"
+        [ "$MODE" = quick ] && plan="health check, to do, status"
+        ((UPDATE)) && plan="update, clean, $plan"
+        hint="any key to start, f for full update, ctrl+c to skip"
+        ((UPDATE)) && hint="any key to start, ctrl+c to skip"
+        printf '\r%s[K  %s%s%s login %s%s%s %s · %s%ss · %s%s' "$E" "$(bg $RED)" "$(fg $WHITE)" "$BOLD" "$R" "$(fg $RED)" $'\ue0b0' "$R$plan" "$(fg $DIM)" "$i" "$hint" "$R"
+        if read -rsn1 -t1 key; then
+            [[ $key == [fF] ]] && UPDATE=1 && [ "$MODE" = quick ] && MODE=auto
+            break
+        fi
+    done
+    printf '\r%s[K' "$E"
+    trap 'INT_HIT=1' INT
+fi
+
+((WELCOME)) && welcome
+if [ -s "$STATE/standup.txt" ]; then
+    show_standup "$STATE/standup.txt" "what you're on · as of $(date -r "$STATE/standup.txt" '+%a %H:%M')"
+fi
+
+glance
+if { ((UPDATE)) || ((SUDO_EVERY_LOGIN)); } && ((!DRY)) && ! sudo -n true 2> /dev/null; then
+    printf '\n'
+    if ((UPDATE)); then sudo -v -p "   sudo password for updates, cleaning + checks (enter to skip): " || UPDATE=0
+    else sudo -v -p "   sudo password for the root-only checks (enter to skip): " || true; fi
+fi
+if ((UPDATE)); then
+    ((DRY)) || date +%F > "$STATE/full-day"
+    stage_update
+    stage_clean
+fi
+[ "$MODE" = quick ] || stage_git
+stage_health
+todo_end
+report_end
+status_end
+
+if ((REBOOT)) && ((!DRY)); then
+    trap 'echo; exit 0' INT
+    printf '\n   %srebooting in 5s, ctrl+c to cancel%s\n' "$(fg $RED)" "$R"
+    sleep 5 && sudo reboot
+fi
+echo
+exit
+}

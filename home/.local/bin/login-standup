@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# standup (last week / yesterday / today / this week) from local git, prs, claude session names and your slack posts
+# first run of the day: pulls slack (~1c) and writes last week + yesterday, cached for the day
+# later runs: only today + this week are refreshed (one tiny haiku call)
+# usage: login-standup [repo_root]   (prints nothing if there's nothing to go on or claude isn't available)
+
+command -v claude > /dev/null || exit 0
+root="${1:-$HOME/src}"
+state="$HOME/.local/state/login-routine"
+mkdir -p "$state"
+day=$(date +%F)
+past="$state/standup-past-$day.txt"
+slack="$state/slack-$day.txt"
+find "$state" -name 'standup-past-*' -o -name 'slack-*' -mtime +7 -delete 2> /dev/null
+
+since=$(date -d "monday last week" +%F)
+[ "$(date +%u)" = 1 ] && since=$(date -d "last monday" +%F)
+me=$(git config --global user.email)
+haiku=(claude -p --model haiku --disable-slash-commands --no-session-persistence)
+
+# slack: once a day, your own channel posts since last week (needs the full connector set, so it's the pricey call)
+if [ "${STANDUP_SLACK:-1}" = 1 ] && [ ! -e "$slack" ]; then
+    (cd /tmp && CLAUDE_RECAP=1 timeout 90 "${haiku[@]}" --allowedTools mcp__claude_ai_Slack__slack_search_public_and_private \
+        --system-prompt "you fetch facts with tool calls and reply tersely." \
+        "call mcp__claude_ai_Slack__slack_search_public_and_private twice, both with channel_types public_channel,private_channel, response_format concise, limit 20, include_context false, sort timestamp:
+1. filters 'from:me after:$since before:$day'
+2. filters 'from:me on:$day'
+then list every message as: <mon-dd> <#channel>: <first 90 chars>. nothing else." < /dev/null 2> /dev/null) \
+        | grep -iE '^([a-z]{3}[ -][0-9]{1,2}|[0-9]{4}-)' > "$slack"
+fi
+
+commits=$(for r in "$root"/*/; do
+    [ -d "$r/.git" ] || continue
+    git -C "$r" log --all --no-merges --since="$since" ${me:+--author="$me"} --date=format:'%a %d' --format="%ad $(basename "$r"): %s" 2> /dev/null
+done | sort -u -k2,2n | cut -c1-110 | head -60)
+
+prs=""
+if command -v gh > /dev/null; then
+    prs=$(timeout 8 gh search prs --author @me --state open --limit 20 --json title,repository,isDraft \
+        -q '.[] | "open\(if .isDraft then " draft" else "" end) \(.repository.name): \(.title)"' 2> /dev/null)
+    prs+=$'\n'$(timeout 8 gh search prs --author @me --merged-at ">=$since" --limit 20 --json title,repository,closedAt \
+        -q '.[] | "merged \(.closedAt[5:10]) \(.repository.name): \(.title)"' 2> /dev/null)
+fi
+
+sessions=$(find "$HOME/.claude/projects" -name '*.jsonl' -newermt "$since" 2> /dev/null | while read -r f; do
+    t=$(grep -o '"customTitle":"[^"]*"' "$f" | tail -1 | sed 's/^"customTitle":"//; s/"$//')
+    [ -n "$t" ] && echo "$(date -r "$f" '+%a %d') $t"
+done | sort -u | head -15)
+
+[ -z "$commits$prs$sessions" ] && [ ! -s "$slack" ] && exit 0
+
+facts=$(printf 'today is %s. last week = the week starting %s.\n\ncommits:\n%s\n\nprs:\n%s\n\nclaude sessions:\n%s\n\nmy slack posts:\n%s\n' \
+    "$(date '+%a %d %b')" "$since" "$commits" "$prs" "$sessions" "$(cut -c1-110 "$slack" 2> /dev/null | head -40)" | head -c 6000)
+
+ask() { # LINES-SPEC
+    (cd /tmp && CLAUDE_RECAP=1 timeout 40 "${haiku[@]}" --tools "" --strict-mcp-config --setting-sources "" \
+        --system-prompt "you write short standups." \
+        "write exactly these lines, nothing else:
+$1
+terse, no markdown, ticket keys ok, skip social chat, only use these facts.
+
+$facts" < /dev/null 2> /dev/null)
+}
+
+if [ -s "$past" ]; then
+    cat "$past"
+    ask "today: <the open or unfinished work most likely next, max 16 lowercase words>
+this week: <what should land by end of this week, max 16 lowercase words>" | grep -E '^(today|this week):' | head -2
+else
+    out=$(ask "last week: <what got done last week, max 16 lowercase words>
+yesterday: <what got done on the last working day, max 16 lowercase words>
+today: <the open or unfinished work most likely next, max 16 lowercase words>
+this week: <what should land by end of this week, max 16 lowercase words>" | grep -E '^(last week|yesterday|today|this week):' | head -4)
+    grep -E '^(last week|yesterday):' <<< "$out" > "$past"
+    [ -s "$past" ] || rm -f "$past"
+    echo "$out"
+fi

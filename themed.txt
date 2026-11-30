@@ -1,0 +1,16 @@
+# shared files that carry theme colours (rendered per profile on install, mapped back on sync)
+.local/bin/login-routine
+.local/bin/work-palette.sh
+.config/work-colors.sh
+.config/oh-my-posh/work-theme.omp.json
+.config/oh-my-posh/work-theme-full.omp.json
+.config/oh-my-posh/work-bar.omp.json
+.config/oh-my-posh/work-bar-right.omp.json
+.config/oh-my-posh/claude-work-theme.omp.json
+.config/oh-my-posh/claude-work-theme-right.omp.json
+.tmux/work-theme.conf
+.tmux/info-bar.sh
+.claude/scripts/session-recap.py
+.tmux/stats-bar.sh
+.config/oh-my-posh/work-stats.omp.json
+.config/oh-my-posh/claude-work-bar.omp.json

@@ -1,0 +1,135 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "blocks": [
+    {
+      "alignment": "left",
+      "segments": [
+        {
+          "background": "#06454e",
+          "foreground": "#ffffff",
+          "style": "plain",
+          "template": " ⚡",
+          "type": "root"
+        },
+        {
+          "background": "#06454e",
+          "foreground": "#ffffff",
+          "options": {
+            "alpine": "",
+            "arch": "",
+            "centos": "",
+            "debian": "",
+            "elementary": "",
+            "fedora": "",
+            "gentoo": "",
+            "linux": "",
+            "macos": "",
+            "manjaro": "",
+            "mint": "",
+            "opensuse": "",
+            "raspbian": "",
+            "ubuntu": "",
+            "windows": ""
+          },
+          "style": "plain",
+          "template": " {{ if .WSL }}WSL at {{ end }}{{.Icon}} ",
+          "type": "os"
+        },
+        {
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "options": {
+            "folder_icon": "",
+            "folder_separator_icon": " <#06454e> </>",
+            "home_icon": "",
+            "style": "agnoster_short"
+          },
+          "style": "plain",
+          "template": " {{ .Path }} ",
+          "type": "path"
+        },
+        {
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "style": "plain",
+          "template": "<#06454e> </>{{ .HEAD }}{{ if .Staging.Changed }}<#ffffff>  {{ .Staging.String }}</>{{ end }}{{ if and (.Working.Changed) (.Staging.Changed) }} |{{ end }}{{ if .Working.Changed }}  {{ .Working.String }}{{ end }}{{ if gt .StashCount 0 }}  {{ .StashCount }}{{ end }} ",
+          "type": "git"
+        },
+        {
+          "type": "kubectl",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "<#06454e> </>󱃾 {{ .Context }}{{ if .Namespace }}<#06454e> :</>{{ .Namespace }}{{ end }} "
+        },
+        {
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "options": {
+            "style": "dallas",
+            "threshold": 0
+          },
+          "style": "diamond",
+          "template": "<#06454e> </>{{ .FormattedMs }}s ",
+          "trailing_diamond": "",
+          "type": "executiontime"
+        }
+      ],
+      "type": "prompt"
+    },
+    {
+      "alignment": "right",
+      "segments": [
+        {
+          "type": "sysinfo",
+          "style": "diamond",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "leading_diamond": "",
+          "template": "  {{ round .PhysicalPercentUsed .Precision }}%<#06454e>  </> {{ .Load1 }} "
+        },
+        {
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "leading_diamond": "",
+          "style": "diamond",
+          "template": " {{ if .SSHSession }} {{ end }}{{ .UserName }}<transparent> / </>{{ .HostName }}",
+          "type": "session"
+        },
+        {
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "options": {
+            "time_format": "3:04:05 PM"
+          },
+          "style": "diamond",
+          "template": "<#06454e>  </>{{ .CurrentDate | date .Format }} ",
+          "trailing_diamond": "",
+          "type": "time"
+        }
+      ],
+      "type": "prompt"
+    },
+    {
+      "alignment": "left",
+      "newline": true,
+      "segments": [
+        {
+          "foreground": "#ffffff",
+          "foreground_templates": [
+            "{{ if gt .Code 0 }}#d0382d{{ end }}"
+          ],
+          "options": {
+            "always_enabled": true
+          },
+          "style": "plain",
+          "template": " ",
+          "type": "status"
+        }
+      ],
+      "type": "prompt"
+    }
+  ],
+  "final_space": true,
+  "version": 4
+}

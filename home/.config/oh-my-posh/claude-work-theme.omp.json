@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "blocks": [
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "root",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": " ⚡ "
+        },
+        {
+          "type": "claude",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "  {{ .Model.DisplayName }}{{ if .Env.CLAUDE_SL_EFFORT }} {{ .Env.CLAUDE_SL_EFFORT }}{{ end }} "
+        },
+        {
+          "type": "path",
+          "options": {
+            "folder_icon": "",
+            "folder_separator_icon": " <#06454e></> ",
+            "home_icon": "",
+            "style": "agnoster_short"
+          },
+          "template": "<#06454e>  </> {{ .Path }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "git",
+          "options": {},
+          "template": "<#06454e>  </> {{ .HEAD }}{{ if .Staging.Changed }}  {{ .Staging.String }}{{ end }}{{ if and (.Working.Changed) (.Staging.Changed) }} |{{ end }}{{ if .Working.Changed }}  {{ .Working.String }}{{ end }}{{ if gt .StashCount 0 }}  {{ .StashCount }}{{ end }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "text",
+          "style": "diamond",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "​",
+          "trailing_diamond": ""
+        }
+      ]
+    }
+  ],
+  "final_space": true,
+  "version": 4
+}

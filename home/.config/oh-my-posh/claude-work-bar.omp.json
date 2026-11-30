@@ -1,0 +1,42 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "blocks": [
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "claude",
+          "style": "diamond",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "  {{ .Model.DisplayName }}{{ if .Env.CLAUDE_SL_EFFORT }} {{ .Env.CLAUDE_SL_EFFORT }}{{ end }} ",
+          "leading_diamond": ""
+        },
+        {
+          "type": "claude",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "{{ if .Env.CLAUDE_SL_CTX_PCT }}<#06454e>  </> {{ .Env.CLAUDE_SL_CTX_BAR }} {{ .Env.CLAUDE_SL_CTX_PCT }} {{ end }}"
+        },
+        {
+          "type": "claude",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "{{ if .Env.CLAUDE_5H_PCT }}<#06454e>  </> {{ .Env.CLAUDE_5H_PCT }}{{ if .Env.CLAUDE_5H_LEFT }} · {{ .Env.CLAUDE_5H_LEFT }}{{ end }} {{ end }}"
+        },
+        {
+          "type": "claude",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "template": "{{ if .Env.CLAUDE_7D_PCT }}<#06454e>  </> {{ .Env.CLAUDE_7D_PCT }}{{ if .Env.CLAUDE_7D_LEFT }} · {{ .Env.CLAUDE_7D_LEFT }}{{ end }} {{ end }}"
+        }
+      ]
+    }
+  ],
+  "final_space": false,
+  "version": 4
+}
