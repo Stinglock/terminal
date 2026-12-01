@@ -17,16 +17,23 @@ new commits mention anything listed in `~/.config/terminal/deny-words` (one word
 each commit's author, committer, message and diff). The list lives only on each machine, chmod 600, never in here:
 create it on every machine that pushes. No list means no check.
 
+**Pull-only machines:** profiles with `TERMINAL_PUSH=0` (`work`, `dev-vps`) never push. `install.sh` sets their push
+address to `no-push`, `save.sh` refuses, and the login routine (and Claude's autosave hook) put the machine's edits to
+the shared files in `~/terminal-for-dev-home.patch` instead, with a one-line summary in the to-do list. Check the patch
+has nothing work related, apply it on dev-home (the steps are at the top of the file), and the pull-only machine's next
+login fast-forwards to it. Only the stinglock account can push to this repo.
+
 ## Files
-- `install.sh`: copy `home/` over `$HOME` (anything replaced is backed up to `~/.terminal-backup/`)
+- `install.sh`: copy `home/` over `$HOME` (anything replaced is backed up to `~/.terminal-backup/`), keep `~/.config/he-profile.sh` in step with `profiles/`, and block pushes on pull-only machines
 - `wire.sh <profile>`: sets `~/.config/he-profile.sh`, installs, wires (idempotent); flags old tmux/prompt lines left in `.bash_profile`
-- `save.sh "msg"`: sync + commit + push
+- `save.sh "msg"`: sync + commit + push (refuses on pull-only machines)
+- `pending.sh [--sync]`: pull-only machines: write the machine's unpushed edits to `~/terminal-for-dev-home.patch` and print a one-line summary
 - `.claude/personality.md`: how claude talks and writes (imported at the top of each machine's `~/.claude/CLAUDE.md`; machine-only rules go below the import)
 - `.claude/hooks/approval-gate.sh`: asks before anything leaves the machine (git push, github/slack/jira/notion writes). Only wired on profiles with `HE_APPROVAL_GATE=1` (work); `wire.sh` removes it elsewhere. MCP servers in `~/.config/approval-gate-skip` are never gated.
 - `.claude/skills/`: generic skills (button-logic, pr-remediation). Work-only skills stay in the private dotfiles.
 - `.claude/he-claude.json`: shared claude settings (spinner verbs), merged into each `settings.json`; edit them in `settings.json` on any machine and they sync back
 - `sync.sh`: copy the files in `files.txt` from `$HOME` back into `home/`
-- The login routine does both on every login: pulls and installs upstream changes, and offers to commit + push local edits.
+- The login routine does both on every login: pulls and installs upstream changes, and pushes local edits straight away (pull-only machines list them in the dev-home patch instead).
 
 Windows Terminal (the pc you connect from): `windows/setup.ps1 -SshHost <box>` installs SpaceMono Nerd Font, adds the "work" colour scheme and an ssh tab (as a Terminal fragment, settings.json untouched), and quiets ssh's known-hosts warning. Add `-AllProfiles` to give every tab the font + colours.
 

@@ -383,6 +383,12 @@ terminal_keep_mine() {
 terminal_take_theirs() {
     tgit fetch -q && tgit reset -q --hard '@{u}' && tgit clean -qfd home && "$TERMINAL/install.sh"
 }
+# pull-only box: its edits never get pushed. pending.sh puts them in a patch to carry to dev-home; list it as a to-do
+terminal_pending() { # WHAT
+    local s
+    s=$("$TERMINAL/pending.sh" 2> /dev/null) || s=""
+    todo "terminal: $1 (pull-only, never pushed): copy to dev-home with ~/terminal-for-dev-home.patch${s:+ · ${s:0:120}}"
+}
 scan_terminal() {
     [ -x "$TERMINAL/sync.sh" ] || return 0
     "$TERMINAL/sync.sh"
@@ -408,17 +414,25 @@ scan_terminal() {
     # spinner verbs etc are merged by claude-merge.sh (adds and removals from both sides), never a git clash
     tgit checkout -q HEAD -- home/.claude/he-claude.json 2> /dev/null
     local mine theirs clash ahead behind
-    mine=$( { tgit diff --name-only '@{u}...HEAD'; tgit status --porcelain | cut -c4-; } | sort -u)
-    theirs=$(tgit diff --name-only 'HEAD...@{u}' | sort -u)
-    clash=$(comm -12 <(echo "$mine") <(echo "$theirs") | grep . | sed 's#^home/##; s#.*/##' | paste -sd, | sed 's/,/, /g')
+    # byte order for sort + comm: ubuntu's rust coreutils sort by locale but comm compares bytes, and missed clashes
+    mine=$( { tgit diff --name-only '@{u}...HEAD'; tgit status --porcelain | cut -c4-; } | LC_ALL=C sort -u)
+    theirs=$(tgit diff --name-only 'HEAD...@{u}' | LC_ALL=C sort -u)
+    # a file both sides changed only clashes if the contents differ: the same edit made on both (or carried over
+    # from a pull-only machine) just fast-forwards
+    clash=$(LC_ALL=C comm -12 <(echo "$mine") <(echo "$theirs") | grep . | while read -r p; do tgit diff --quiet '@{u}' -- "$p" || echo "$p"; done \
+        | sed 's#^home/##; s#.*/##' | paste -sd, | sed 's/,/, /g')
     behind=$(tgit rev-list --count 'HEAD..@{u}')
     if ((DRY)); then   # --dry-run looks, never pulls or pushes
         ((behind)) && note "terminal: would pull $behind changes from your other machines"
-        [ -n "$mine" ] && note "terminal: would push $(echo "$mine" | grep -c .) local changes"
+        if [ -n "$mine" ]; then
+            if ((TERMINAL_PUSH)); then note "terminal: would push $(echo "$mine" | grep -c .) local changes"
+            else note "terminal: would list $(echo "$mine" | grep -c .) local changes in ~/terminal-for-dev-home.patch (pull-only)"; fi
+        fi
         return 0
     fi
     if [ -n "$clash" ] && ((!TERMINAL_PUSH)); then
-        todo "terminal: $clash changed here and upstream (pull-only box): take upstream (yours backed up)" terminal_take_theirs n fixed
+        terminal_pending "$clash changed here and upstream"
+        todo "terminal: take upstream for $clash (yours backed up, and in the patch)" terminal_take_theirs n fixed
         return 0
     fi
     if [ -n "$clash" ]; then
@@ -427,23 +441,34 @@ scan_terminal() {
         return 0
     fi
     if ((behind)); then
-        # other machine's edits touch different files: bring them in, keep local edits as they are
-        tgit stash -q -u 2> /dev/null; local stashed=$?
-        tgit merge -q --ff-only '@{u}' || tgit rebase -q '@{u}' || { tgit rebase --abort 2> /dev/null; ((stashed)) || tgit stash pop -q; return 1; }
-        ((stashed)) || tgit stash pop -q
+        # other machine's edits touch different files (or are the same edit): bring them in, keep local edits as they are.
+        # stash only when there is something to stash, or the pop would bring back an older, unrelated stash
+        local stashed=0
+        if [ -n "$(tgit status --porcelain)" ]; then tgit stash -q -u && stashed=1; fi
+        if ! { tgit merge -q --ff-only '@{u}' || tgit rebase -q '@{u}'; }; then
+            tgit rebase --abort 2> /dev/null
+            ((stashed)) && tgit stash pop -q
+            return 1
+        fi
+        ((stashed)) && tgit stash pop -q
         "$TERMINAL/install.sh"
         sum updated "terminal: $behind changes from your other machines"
     fi
     "$TERMINAL/claude-merge.sh" > /dev/null   # fold this machine's spinner edits back into the shared file
     ahead=$(tgit rev-list --count '@{u}..HEAD')
     if [ -n "$(tgit status --porcelain)" ] || ((ahead)); then
+        if ((!TERMINAL_PUSH)); then
+            terminal_pending "edited here"
+            todo "terminal: drop this machine's edits once they're on dev-home (backed up)" terminal_take_theirs n fixed
+            return 0
+        fi
         # no clash: share local tweaks straight away so every machine gets them
         local files
         files=$(echo "$mine" | grep -c .)
-        if ((!TERMINAL_PUSH)); then
-            todo "terminal: $files shared files edited here, not pushed (pull-only box: make the change on another machine)" terminal_take_theirs n fixed
-        elif terminal_push; then sum pushed "terminal: $files files to your other machines"
+        if terminal_push; then sum pushed "terminal: $files files to your other machines"
         else todo "terminal: couldn't push $files local changes, retry" terminal_push y pushed; fi
+    elif ((!TERMINAL_PUSH)); then
+        rm -f "$HOME/terminal-for-dev-home.patch"   # nothing left to carry to dev-home
     fi
     return 0
 }
@@ -658,7 +683,7 @@ REPO_ROOT="$HOME/src"
 DOTFILES="$HOME/src/dotfiles"
 TERMINAL="$HOME/src/terminal"   # shared generic setup, synced both ways
 STANDUP=1       # haiku standup: shown at the top; a fresh one is written in the background for next time
-TERMINAL_PUSH=1 # 0 = pull-only: never push the terminal repo from this machine (internet-facing boxes)
+TERMINAL_PUSH=1 # 0 = pull-only (work + dev-vps profiles): never pushes the terminal repo, edits go in ~/terminal-for-dev-home.patch
 HE_TOOLS=1      # 0 = dont install bat fzf jq vivid lsd on update days
 SUDO_EVERY_LOGIN=0   # 1 = ask for sudo every login, not just on update days (box_health needs root)
 SITES=()        # name=url, judged ok on 200/301/302/401/403

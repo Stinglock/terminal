@@ -6,13 +6,27 @@ cd "$(dirname "$0")"
 # the public repo guard (.githooks/pre-push: refuses pushes that mention ~/.config/terminal/deny-words)
 git config core.hooksPath .githooks 2> /dev/null || true
 prof="$HOME/.config/he-profile.sh"
+backup="$HOME/.terminal-backup/$(date +%Y%m%d-%H%M%S)"
+# wire.sh copied this machine's profile once: bring later changes to it (pull-only, colours) in on every install
+# shellcheck source=/dev/null
+pname=$( [ -f "$prof" ] && . "$prof"; echo "${HE_PROFILE:-}")
+if [ -n "$pname" ] && [ -f "profiles/$pname.sh" ] && ! cmp -s "profiles/$pname.sh" "$prof"; then
+    mkdir -p "$backup/.config" && cp -p "$prof" "$backup/.config/he-profile.sh"
+    cp "profiles/$pname.sh" "$prof" && echo "updated ~/.config/he-profile.sh"
+fi
+# pull-only machines (TERMINAL_PUSH=0: work, dev-vps) can't push at all: any push fails at once
+# shellcheck source=/dev/null
+if [ -f "$prof" ] && [ "$(. "$prof"; echo "${TERMINAL_PUSH:-1}")" = 0 ]; then
+    git remote set-url --push origin no-push 2> /dev/null || true
+elif [ "$(git config --get remote.origin.pushurl 2> /dev/null)" = no-push ]; then
+    git config --unset remote.origin.pushurl
+fi
 fwd=""
 [ -f "$prof" ] && fwd=$(theme_sed "$prof")
 # HE_CLAUDE=0 profiles (the vps): no claude scripts, hooks, skills, wrapper or status line themes at all
 no_claude=0
 [ -f "$prof" ] && [ "$(. "$prof"; echo "${HE_CLAUDE:-1}")" = 0 ] && no_claude=1
 claude_only() { [[ $1 == .claude/* || $1 == .config/he-claude.sh || $1 == .tmux/claude-sessions.sh || $1 == .config/oh-my-posh/claude-* ]]; }
-backup="$HOME/.terminal-backup/$(date +%Y%m%d-%H%M%S)"
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 cd home
