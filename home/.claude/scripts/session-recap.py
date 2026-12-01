@@ -19,6 +19,8 @@ def texts(content):
 
 
 def main(transcript, session_id, want_ai):
+    if not os.path.isfile(transcript):  # the session ended before its first message: nothing to recap
+        return
     rows = []
     with open(transcript) as fh:
         for line in fh:
