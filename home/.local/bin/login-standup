@@ -11,7 +11,7 @@ mkdir -p "$state"
 day=$(date +%F)
 past="$state/standup-past-$day.txt"
 slack="$state/slack-$day.txt"
-find "$state" -name 'standup-past-*' -o -name 'slack-*' -mtime +7 -delete 2> /dev/null
+find "$state" \( -name 'standup-past-*' -o -name 'slack-*' \) -mtime +7 -delete 2> /dev/null
 
 since=$(date -d "monday last week" +%F)
 [ "$(date +%u)" = 1 ] && since=$(date -d "last monday" +%F)
