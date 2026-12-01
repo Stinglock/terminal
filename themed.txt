@@ -14,3 +14,4 @@
 .tmux/stats-bar.sh
 .config/oh-my-posh/work-stats.omp.json
 .config/oh-my-posh/claude-work-bar.omp.json
+.claude/hooks/as-me-preview.py

@@ -26,6 +26,7 @@
 .claude/scripts/tmux-name-sync.sh
 .claude/personality.md
 .claude/hooks/approval-gate.sh
+.claude/hooks/as-me-preview.py
 .claude/skills/button-logic/SKILL.md
 .claude/skills/pr-remediation/SKILL.md
 .tmux/stats-bar.sh

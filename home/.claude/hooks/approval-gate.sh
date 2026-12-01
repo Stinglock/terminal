@@ -41,5 +41,6 @@ elif [[ $tool == mcp__* ]]; then
 fi
 
 [[ -z $reason ]] && exit 0
+reason+="$(python3 "$(dirname "$0")/as-me-preview.py" <<<"$input" 2>/dev/null)"
 jq -n --arg r "$reason" \
   '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: $r}}'
