@@ -32,7 +32,17 @@ if [[ $tool == Bash ]]; then
 elif [[ $tool == mcp__* ]]; then
   name="${tool##*__}"
   # mcp servers listed in ~/.config/approval-gate-skip (one per line) are read-only for us: never ask
-  if [[ -r ~/.config/approval-gate-skip ]] && grep -qxF "$(sed -E 's/^mcp__([^_]+(_[^_]+)*)__.*/\1/' <<<"$tool")" ~/.config/approval-gate-skip; then
+  # an allow rule from "yes, and don't ask again" (user settings, or .claude/ in the cwd or any parent) skips the gate
+  allowed=""
+  d="$(jq -r '.cwd // ""' <<<"$input")"
+  files=(~/.claude/settings.json ~/.claude/settings.local.json)
+  while [[ -n $d && $d != / ]]; do files+=("$d/.claude/settings.json" "$d/.claude/settings.local.json"); d="$(dirname "$d")"; done
+  for f in "${files[@]}"; do
+    [[ -r $f ]] && jq -e --arg t "$tool" --arg s "${tool%__*}" '.permissions.allow // [] | any(. == $t or . == $s or . == ($s + "__*"))' "$f" >/dev/null 2>&1 && allowed=1 && break
+  done
+  if [[ -n $allowed ]]; then
+    :
+  elif [[ -r ~/.config/approval-gate-skip ]] && grep -qxF "$(sed -E 's/^mcp__([^_]+(_[^_]+)*)__.*/\1/' <<<"$tool")" ~/.config/approval-gate-skip; then
     :
   elif grep -qiE '^(slack_)?(send|post|schedule|create|update|edit|delete|add|addOrEdit|merge|push|fork|transition|execute(Write|Destructive)|reply|forward|share|trash|move|respond|resolve|set|label|unlabel|mark|unmark|untrash|restore|request|sub_issue_write|issue_write|pull_request_review_write|copy|apply|upload|certify|uncertify|unshare|manage|notion-(create|update|delete|move|duplicate|restore|resolve|set|send|spawn|stop|upload|link|convert))' <<<"$name"; then
     server="${tool#mcp__}"; server="${server%%__*}"; server="${server#claude_ai_}"
