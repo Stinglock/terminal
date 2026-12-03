@@ -720,11 +720,10 @@ if [ -n "${LOGIN_DONE:-}" ] && [ -t 0 ] && ((!DRY)); then
 fi
 
 ((WELCOME)) && welcome
+glance
 if [ -s "$STATE/standup.txt" ]; then
     show_standup "$STATE/standup.txt" "what you're on · as of $(date -r "$STATE/standup.txt" '+%a %H:%M')"
 fi
-
-glance
 if { ((UPDATE)) || ((SUDO_EVERY_LOGIN)); } && ((!DRY)) && ! sudo -n true 2> /dev/null; then
     printf '\n'
     if ((UPDATE)); then sudo -v -p "   sudo password for updates, cleaning + checks (enter to skip): " || UPDATE=0
