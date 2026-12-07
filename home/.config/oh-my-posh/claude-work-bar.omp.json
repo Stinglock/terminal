@@ -18,21 +18,21 @@
           "style": "plain",
           "background": "#04838c",
           "foreground": "#ffffff",
-          "template": "{{ if .Env.CLAUDE_SL_CTX_PCT }}<#06454e>  </> {{ .Env.CLAUDE_SL_CTX_BAR }} {{ .Env.CLAUDE_SL_CTX_PCT }} {{ end }}"
+          "template": "{{ if .Env.CLAUDE_SL_CTX_PCT }}<#06454e>  </> {{ .Env.CLAUDE_SL_CTX_BAR }} {{ if .Env.CLAUDE_SL_CTX_HOT }}<#d0382d>{{ .Env.CLAUDE_SL_CTX_PCT }}</>{{ else }}{{ .Env.CLAUDE_SL_CTX_PCT }}{{ end }} {{ end }}"
         },
         {
           "type": "claude",
           "style": "plain",
           "background": "#04838c",
           "foreground": "#ffffff",
-          "template": "{{ if .Env.CLAUDE_5H_PCT }}<#06454e>  </> {{ .Env.CLAUDE_5H_PCT }}{{ if .Env.CLAUDE_5H_LEFT }} · {{ .Env.CLAUDE_5H_LEFT }}{{ end }} {{ end }}"
+          "template": "{{ if .Env.CLAUDE_5H_PCT }}<#06454e>  </> {{ if .Env.CLAUDE_5H_HOT }}<#d0382d>{{ .Env.CLAUDE_5H_PCT }}</>{{ else }}{{ .Env.CLAUDE_5H_PCT }}{{ end }}{{ if .Env.CLAUDE_5H_LEFT }} · {{ .Env.CLAUDE_5H_LEFT }}{{ end }} {{ end }}"
         },
         {
           "type": "claude",
           "style": "plain",
           "background": "#04838c",
           "foreground": "#ffffff",
-          "template": "{{ if .Env.CLAUDE_7D_PCT }}<#06454e>  </> {{ .Env.CLAUDE_7D_PCT }}{{ if .Env.CLAUDE_7D_LEFT }} · {{ .Env.CLAUDE_7D_LEFT }}{{ end }} {{ end }}"
+          "template": "{{ if .Env.CLAUDE_7D_PCT }}<#06454e>  </> {{ if .Env.CLAUDE_7D_HOT }}<#d0382d>{{ .Env.CLAUDE_7D_PCT }}</>{{ else }}{{ .Env.CLAUDE_7D_PCT }}{{ end }}{{ if .Env.CLAUDE_7D_LEFT }} · {{ .Env.CLAUDE_7D_LEFT }}{{ end }} {{ end }}"
         }
       ]
     }

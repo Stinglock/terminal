@@ -13,10 +13,10 @@ def colour($pace): if $pace >= 120 then "#d0382d" elif $pace >= 85 then "#ffc043
 def win($w):
   if (.used_percentage | type) != "number" then empty
   else (.used_percentage | round) as $p
-    | if (.resets_at | type) != "number" then {pct: "\($p)%", left: "", colour: colour($p)}
-      elif .resets_at <= now then {pct: "reset", left: "", colour: ""}
+    | if (.resets_at | type) != "number" then {pct: "\($p)%", left: "", colour: colour($p), hot: ($p >= 90)}
+      elif .resets_at <= now then {pct: "reset", left: "", colour: "", hot: false}
       else ($w - (.resets_at - now)) as $e
-        | {pct: "\($p)%", left: (.resets_at | left), colour: colour(if $e < $w / 20 then $p else $p * $w / $e end)}
+        | {pct: "\($p)%", left: (.resets_at | left), colour: colour(if $e < $w / 20 then $p else $p * $w / $e end), hot: ($p >= 90)}
       end
   end;
 def wins: [(.five_hour // {} | [win(18000)][0]), (.seven_day // {} | [win(604800)][0])];
@@ -27,7 +27,7 @@ def ansi($e): [wins[] | select(.) | if .colour == "" then part
   else "\($e)[38;2;\(.colour | rgb)m\(.pct)\($e)[0m" + (if .left != "" then " · \($e)[38;2;\(.colour | rgb)m\(.left)\($e)[0m" else "" end) end]
   | join("  │  ");
 def envs: wins as $w | ["5H", "7D"] | to_entries[] | select($w[.key]) | .value as $k | $w[.key]
-  | "export CLAUDE_\($k)_PCT=\(.pct | @sh) CLAUDE_\($k)_LEFT=\(.left | @sh) CLAUDE_\($k)_COLOR=\(.colour | @sh)";
+  | "export CLAUDE_\($k)_PCT=\(.pct | @sh) CLAUDE_\($k)_LEFT=\(.left | @sh) CLAUDE_\($k)_COLOR=\(.colour | @sh) CLAUDE_\($k)_HOT=\(if .hot then "1" else "" end | @sh)";
 '
 
 if [ "${1:-}" = "--cached" ]; then
@@ -51,7 +51,7 @@ case "$MODE" in
             | (.context_window.used_percentage // null) as $u
             | "export CLAUDE_SL_EFFORT=\($e | @sh)",
               (if $u == null then empty else ($u | round) as $p | ($p / 20 | floor | if . > 5 then 5 else . end) as $f
-                | "export CLAUDE_SL_CTX_COLOR=\(if $p >= 80 then "#d0382d" elif $p >= 50 then "#ffc043" else "#4caf50" end | @sh) CLAUDE_SL_CTX_PCT=\("\($p)%" | @sh) CLAUDE_SL_CTX_BAR=\(([range($f)] | map("▰") | join("")) + ([range(5 - $f)] | map("▱") | join("")) | @sh)" end)
+                | "export CLAUDE_SL_CTX_COLOR=\(if $p >= 80 then "#d0382d" elif $p >= 50 then "#ffc043" else "#4caf50" end | @sh) CLAUDE_SL_CTX_PCT=\("\($p)%" | @sh) CLAUDE_SL_CTX_HOT=\(if $p >= 90 then "1" else "" end | @sh) CLAUDE_SL_CTX_BAR=\(([range($f)] | map("▰") | join("")) + ([range(5 - $f)] | map("▱") | join("")) | @sh)" end)
         ' 2>/dev/null)"
         J="$(printf '%s' "$INPUT" | jq -c 'if (.context_window | type) == "object" then .context_window |= with_entries(if (.value | type) == "number" then .value |= round else . end) else . end' 2>/dev/null)"
         # inside tmux the info bar shows claude (model, context, limits) for this pane: hand it over and stay blank here
