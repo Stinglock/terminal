@@ -8,7 +8,9 @@ T='#04838c' B='#06454e' R='#c22809' W='#ffffff'   # bar, background, accent (cur
 
 right=""
 cache="$HOME/.cache/claude-bar/$pane"
-if [ "$cmd" = claude ] && [ -s "$cache" ] && [ $(($(date +%s) - $(stat -c %Y "$cache"))) -lt 900 ]; then
+# panes restored at boot run `bash -lc "claude --resume …; exec bash -l"`, so tmux reports bash: look for a claude child too
+in_claude() { [ "$cmd" = claude ] || { [ "$cmd" = bash ] && pgrep -x claude -P "$(tmux display -p -t "%$pane" '#{pane_pid}')" > /dev/null; }; }
+if [ -s "$cache" ] && in_claude && [ $(($(date +%s) - $(stat -c %Y "$cache"))) -lt 900 ]; then
     { IFS= read -r cdir; IFS= read -r right; } < "$cache"
     [ -d "$cdir" ] && dir=$cdir
 fi
