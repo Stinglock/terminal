@@ -29,6 +29,12 @@
 .claude/hooks/as-me-preview.py
 .claude/skills/button-logic/SKILL.md
 .claude/skills/pr-remediation/SKILL.md
+.claude/skills/code-review-loop/SKILL.md
+.claude/skills/code-review-loop/references/security.md
+.claude/skills/code-review-loop/references/android.md
+.claude/skills/code-review-loop/references/web-and-deploy.md
+.claude/skills/code-review-loop/references/report.md
+.claude/skills/review-menu/SKILL.md
 .tmux/stats-bar.sh
 .config/oh-my-posh/work-stats.omp.json
 .config/oh-my-posh/claude-work-bar.omp.json
