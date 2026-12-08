@@ -15,7 +15,7 @@ if ! (( left > 0 && left <= 3600 )); then
         hex=${hex#\#}
         bg=$(awk -v r=$((16#${hex:0:2})) -v g=$((16#${hex:2:2})) -v b=$((16#${hex:4:2})) 'function near(v,  i,best,d,bd){split("0 95 135 175 215 255",L," ");bd=999;for(i=1;i<=6;i++){d=v-L[i];if(d<0)d=-d;if(d<bd){bd=d;best=i-1}}return best}
             BEGIN{print 16+36*near(r)+6*near(g)+near(b)}')
-        printf '\033[22;1;38;5;255;48;5;%sm %s \033[0m' "$bg" "$(tmux display -p -t "$TMUX_PANE" '#W' 2> /dev/null)"   # white on the theme crimson, like the active tab
+        printf '\033[22;1;38;5;%sm%s\033[0m' "$bg" "$(tmux display -p -t "$TMUX_PANE" '#W' 2> /dev/null)"   # bold, in the theme crimson
     fi
     exit 0
 fi
