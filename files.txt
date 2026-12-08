@@ -39,4 +39,6 @@
 .config/oh-my-posh/work-stats.omp.json
 .config/oh-my-posh/claude-work-bar.omp.json
 .claude/scripts/terminal-autosave.sh
+.claude/scripts/notify-waiting.sh
+.claude/scripts/claude-spin.sh
 .tmux/jira-subject.sh

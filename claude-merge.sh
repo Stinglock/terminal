@@ -4,6 +4,9 @@
 #     side is dropped, judged against the remote's list as of the last merge here
 #     (~/.local/state/terminal/he-claude-base.json). order: the shared list, then this machine's additions
 #   every other key in he-claude.json: the shared value wins
+#   hooksAdd: hooks every machine gets (same shape as settings.json "hooks"). each one is added to this
+#     machine's hooks when no hook there runs the same command; the machine's own hooks are left alone.
+#     taking one out of hooksAdd doesn't remove it from machines that already have it
 # writes the result to settings.json and to he-claude.json (so this machine's edits get pushed), and
 # the shared list it merged as the next base. install.sh, sync.sh and the login routine call it.
 set -euo pipefail
@@ -27,8 +30,11 @@ jq -n --slurpfile b "$base" --slurpfile l "$s" --slurpfile u "$shared" '
   | ( [$U[] | select(has($B; .) and (has($L; .) | not) | not)]      # shared list, minus what this machine removed
     + [$L[] | select((has($U; .) | not) and (has($B; .) | not))]    # plus what this machine added
     | dedupe) as $R
-  | { settings: ($l[0] * ($u[0] | del(.spinnerVerbs.verbs))
-        | if $u[0].spinnerVerbs then .spinnerVerbs.verbs = $R else . end),
+  | { settings: ($l[0] * ($u[0] | del(.spinnerVerbs.verbs) | del(.hooksAdd))
+        | if $u[0].spinnerVerbs then .spinnerVerbs.verbs = $R else . end
+        | reduce (($u[0].hooksAdd // {}) | to_entries[]) as $e (.;
+            reduce $e.value[] as $g (.; .hooks[$e.key] = ((.hooks[$e.key] // []) as $h
+              | if any($h[].hooks[]?; .command == $g.hooks[0].command) then $h else $h + [$g] end)))),
       shared: ($u[0] | if .spinnerVerbs then .spinnerVerbs.verbs = $R else . end) }
 ' > "$tmp"
 
