@@ -8,7 +8,7 @@ if [ -x /usr/local/bin/shutdown-target ] && target=$(/usr/local/bin/shutdown-tar
     left=$(( target - $(date +%s) ))
 fi
 if ! (( left > 0 && left <= 3600 )); then
-    [ -z "$out" ] && [ -n "$TMUX_PANE" ] && printf '\033[22;1;38;2;237;83;22m%s\033[0m' "$(tmux display -p -t "$TMUX_PANE" '#W' 2> /dev/null)"   # theme accent
+    [ -z "$out" ] && [ -n "$TMUX_PANE" ] && printf '\033[22;1;38;2;255;255;255;48;2;194;40;9m %s \033[0m' "$(tmux display -p -t "$TMUX_PANE" '#W' 2> /dev/null)"   # white on the theme crimson, like the active tab
     exit 0
 fi
 [ -n "$out" ] && printf '\n'
