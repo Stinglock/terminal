@@ -14,5 +14,5 @@ rel=${f#"$HOME"/}
 pending="$HOME/.cache/terminal-autosave.pending"
 [ -e "$pending" ] && exit 0   # a save is already queued and will pick this edit up too
 mkdir -p "${pending%/*}" && touch "$pending"
-setsid -f bash -c 'sleep 30; rm -f "$1"; flock -w 120 "$1.lock" "$2/save.sh" "auto: $(hostname -s) edits" >> "$HOME/.cache/terminal-autosave.log" 2>&1' _ "$pending" "$repo" < /dev/null > /dev/null 2>&1
+setsid -f bash -c 'sleep 30; rm -f "$1"; flock -w 120 "$1.lock" "$2/save.sh" "auto: $3 edits" >> "$HOME/.cache/terminal-autosave.log" 2>&1' _ "$pending" "$repo" "${HE_PROFILE:-machine}" < /dev/null > /dev/null 2>&1
 exit 0
