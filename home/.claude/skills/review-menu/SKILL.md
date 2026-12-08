@@ -1,6 +1,6 @@
 ---
 name: review-menu
-description: "Review chooser: when the user asks for a review without saying which kind (\"review this\", \"can you review it\", \"do a review\"), ask which review to run before starting any review skill. Skip it when they already named one: deep, full or high review → /code-review-loop; a PR, branch or diff → /code-review; a /command they typed."
+description: "Review chooser: when the user asks for a review without saying which kind (\"review this\", \"can you review it\", \"do a review\"), ask which review to run before starting any review skill. Skip it when they already named one: deep, full, high or feature review → /code-review-loop; a PR, branch or diff → /code-review; a /command they typed."
 ---
 
 # Review menu
@@ -9,10 +9,25 @@ The user asked for a review without saying which one. Ask, then run the one they
 
 1. **Pick the recommendation.** Run `git status --short` and `git log --oneline @{u}..HEAD 2>/dev/null | head -5`.
    - uncommitted changes or unpushed commits → recommend `/code-review`
-   - a clean tree → recommend `/code-review-loop`
+   - a clean tree → recommend `/code-review-loop` (the feature option, when shown and the branch has commits past its base)
 2. **Ask** with one AskUserQuestion call: `header: "Review"`, `question: "Which review should I run?"`, single select, the recommended option first with " (Recommended)" on its label, each option with its preview:
 
-   - label `/code-review-loop`, description "~20-50x tokens · deep audit of the whole repo; report first, fixes only what you approve"
+   - only if `cat ~/.config/code-review-loop/scope 2>/dev/null` prints `feature`: label `/code-review-loop feature`, description "~5-10x tokens · deep loop over your branch's changes and the code around them; report first", and run it as `code-review-loop` with args `feature`
+     preview:
+     ```
+     /code-review-loop — feature mode (default here)
+     scope:   your branch vs the default branch,
+              plus callers, callees and their tests
+     passes:  7 lenses + adversarial, each finding
+              put through a disprove step
+     covers:  bugs, security, perf, tests, rules,
+              in your lines; old code only where
+              your change makes it worse
+     edits:   only after you approve the cards
+     pushes:  no
+     tokens:  ~5-10x a /code-review
+     ```
+   - label `/code-review-loop` (`/code-review-loop whole repo` when the feature option is shown, run with args `whole repo`), description "~20-50x tokens · deep audit of the whole repo; report first, fixes only what you approve"
      preview:
      ```
      /code-review-loop — deep / full / high review

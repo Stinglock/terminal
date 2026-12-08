@@ -1,6 +1,6 @@
 ---
 name: "code-review-loop"
-description: "Deep audit of a whole repo or app, run as a loop: review passes from different lenses, every finding put through an independent attempt to disprove it, live CVE checks for each layer of the stack, measured performance, then report cards, approved fixes and re-checks until clean. Use whenever the user asks for a deep review, full review or high review (or a thorough audit or hardening) of a codebase, even without naming this skill. Not for a diff, branch or PR (use /code-review), one function, or a quick question."
+description: "Deep audit run as a loop: review passes from different lenses, every finding put through an independent attempt to disprove it, live CVE checks, measured performance, then report cards, approved fixes and re-checks until clean. Scope is the whole repo, or in feature mode the current branch's changes plus the code around them (the machine default is set in ~/.config/code-review-loop/scope). Use whenever the user asks for a deep review, full review, high review or feature review (or a thorough audit or hardening), even without naming this skill. Not for a quick diff or PR check (use /code-review), one function, or a quick question."
 ---
 
 # Code review loop
@@ -29,17 +29,33 @@ The goals are depth and honesty: many passes from different lenses, every findin
 
 ## Invocation
 
-The user may narrow the run: a path, a category ("security only"), a depth ("quick pass"), or "autofix safe stuff". Without that: the whole repo from the git root, all categories, report-only.
+### Scope: feature or whole repo
+
+Pick the scope first:
+1. The request names it: "whole repo", "entire repo", "repo-wide", "the whole app" → **whole repo**; "feature", "my branch", "my changes" → **feature**.
+2. Otherwise the machine default: `cat ~/.config/code-review-loop/scope 2>/dev/null` (`feature` or `repo`).
+3. Otherwise **whole repo**.
+
+Say the scope in the first line, with how to switch ("feature mode: your branch vs master · say 'whole repo' for a full audit").
+
+**Feature mode** reviews what the current branch adds, judged in context:
+- **base**: the merge-base with the default branch (`git symbolic-ref --short refs/remotes/origin/HEAD`, else `origin/main` or `origin/master`). If the user names a base or PR, use that.
+- **feature files**: `git diff --name-only <base>` (committed and uncommitted) plus untracked files that aren't ignored. These are read in full on every pass.
+- **neighbours**: the direct callers and callees of the changed functions, the tests for the feature files, and the routes, config, migrations or schemas they touch. These are read where the feature's data passes through them.
+- Findings must sit in the feature's lines, or in neighbour code the feature makes reachable or worse. Pre-existing problems found along the way go in one short "outside scope" list in the report, with no refuting and no fixing unless the user asks.
+- Nothing to review (no diff against the base) → say so and offer a whole repo run.
+
+The user may also narrow the run: a path, a category ("security only"), a depth ("quick pass"), or "autofix safe stuff". Without that: the scope above, all categories, report-only.
 
 - A category-only run does the sweep, that category's lens, then adversarial passes in that category only.
 - A quick pass runs lenses 1, 3 and 4 once each and goes straight to the report.
 
 Defaults, which the request can override:
-- discovery passes: every lens once (seven passes), then adversarial passes until one is clean, at most 10 in total
+- discovery passes: every lens once (seven passes), then adversarial passes until one is clean, at most 10 in total (6 in feature mode)
 - fix → re-check cycles: at most 3
 - what keeps a loop going: a new **defect** (logic, security or performance) at medium or above
 
-If `.review/ledger.md` already exists, this is a resumed or repeat run: pick up from its status, and earlier `skipped` findings stay skipped.
+If `.review/ledger.md` already exists, this is a resumed or repeat run: pick up from its status, and earlier `skipped` findings stay skipped. A feature ledger belongs to the branch in its Status block: on a different branch, or a different scope, move it to `.review/ledger-<branch>.md` and start fresh.
 
 For a large repo (several services, or 500+ source files), post a short kickoff once setup is done: the stack, the file count, the planned passes and a rough duration, so the user can walk away.
 
@@ -50,6 +66,7 @@ Before setup, tell the user in one line which session effort fits the run, in th
 | run | suggest |
 |---|---|
 | quick pass | `/effort medium` |
+| feature mode | `/effort high`; `/effort xhigh` if the feature itself handles auth, money or personal data |
 | deep, full or high review (the default) | `/effort high` |
 | internet-facing, handles accounts, money or personal data, or several services / 500+ source files | `/effort xhigh` |
 | a multi-hour run left unattended | add `/model fable` |
@@ -58,6 +75,13 @@ Before setup, tell the user in one line which session effort fits the run, in th
 `max` only when the user asks for it. Skip the line when the session already runs at the suggested level. Subagents keep their own levels: candidate gatherers at medium, refuters and the final re-check at high.
 
 ## Phase 0: setup
+
+In feature mode, every step works on the feature files and neighbours, not the repo:
+- **stack and exposure**: only the layers and entry points the feature touches; the stack table notes any version the branch changes
+- **rules**: the rules files covering the feature files; **intent**: the ticket or PR description if the user gave one or the branch name points to one, plus the commit messages since the base
+- **coverage table**: feature files and neighbours only, each row marked `feature` or `neighbour`
+- **baseline**: the tests for the feature files and neighbours (not the full suite), lint and type checks on the changed files, the dependency audit only when a manifest or lockfile changed, the secret scan on `git log -p <base>..HEAD` plus `git diff`, and performance only for paths the feature changes. Run the same commands on the base in a scratch worktree, so "no worse than before" compares the branch to where it started
+- **hotspots**: skip; rank feature files by lines changed instead. **past fixes**: only those touching the feature files
 
 1. **Map the stack.** Read the README, package manifests, CI config, Dockerfiles and compose files, and the build files (Makefile, `build.gradle(.kts)`, `settings.gradle(.kts)`, `gradle/libs.versions.toml`, Xcode project, …). Work out the entry points and how it is built, run and tested. List every layer it runs on, with its version and the file that pins it: language and compiler, frameworks, build tooling, platform SDK levels, runtime and server, database, OS base image, and where it's hosted. Report what the build files say, not what the project's name suggests. This stack map heads the ledger.
 2. **Map the exposure.** For each entry point (route, handler, screen, job, CLI, webhook), note who can reach it: anyone on the internet, a signed-in user, an admin, the local machine only. Note what is worth protecting (accounts, tokens, personal data, money, the host). Two to six lines in the ledger. Severity is judged against this map.
@@ -225,7 +249,7 @@ Report once discovery has converged or hit its cap. Read [references/report.md](
 ## Phase 3: fix
 
 1. Update each finding's status in the ledger.
-2. Create the `review/<date>` branch. If the working tree has uncommitted changes, create it as a worktree under `.review/worktree` so the user's work never mixes with the fixes. Outside git, back up each file first.
+2. Create the `review/<date>` branch. If the working tree has uncommitted changes, create it as a worktree under `.review/worktree` so the user's work never mixes with the fixes. Outside git, back up each file first. In feature mode, fix on the feature branch itself, since the fixes belong in its PR; if it has uncommitted changes, the report asks whether to commit them first or fix on top.
 3. Work from most severe to least, grouped by file or area so each diff stays reviewable. For each fix:
    - re-open the lines first: if the code changed since the report, refute the finding again before touching it
    - make the smallest change that fixes it, with no drive-by refactors
@@ -241,9 +265,9 @@ Report once discovery has converged or hit its cap. Read [references/report.md](
 
 ## Phase 4: re-check
 
-Run discovery again with two focuses: every file the fixes touched plus its callers (fixes often introduce bugs), and a lighter pass over everything else. Re-run each fixed finding's repro script or benchmark and the audits. Skipped findings stay out of the report. Anything new at medium or above sends the run back to Phase 2, reporting only the new items.
+Run discovery again with two focuses: every file the fixes touched plus its callers (fixes often introduce bugs), and a lighter pass over everything else in scope (the feature files, in feature mode). Re-run each fixed finding's repro script or benchmark and the audits. Skipped findings stay out of the report. Anything new at medium or above sends the run back to Phase 2, reporting only the new items.
 
-Hand the final re-check to someone who didn't write the fixes: the bundled `code-review` skill on the `review/<date>` branch against its base, if available, or a fresh subagent at high effort with the repo, the approved fixes and the baseline, asked to confirm each fix and hunt for regressions. Whoever wrote a fix tends to grade it too kindly.
+Hand the final re-check to someone who didn't write the fixes: the bundled `code-review` skill on the `review/<date>` branch (in feature mode, the feature branch) against its base, if available, or a fresh subagent at high effort with the repo, the approved fixes and the baseline, asked to confirm each fix and hunt for regressions. Whoever wrote a fix tends to grade it too kindly.
 
 **The run is done when** a re-check adds no new finding at medium or above, and tests, lint, type checks, warnings and the baseline performance numbers are at least as good as before. Stop after 3 fix cycles regardless: fixes that keep creating new problems need a human, so say so.
 
