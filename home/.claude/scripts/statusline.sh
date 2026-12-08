@@ -3,7 +3,7 @@ in=$(cat)
 out=$("$HOME/.claude/scripts/usage-limits.sh" <<< "$in")
 printf '%s' "$out"
 # the open PR for the session's branch ("#123 title", looked up by gh in the background, cached 10 min),
-# else the one-line summary summary-bg.sh keeps in ~/.cache/claude-summary/<session id>
+# else the jira issue in the branch or window name, else the one-line summary summary-bg.sh keeps in ~/.cache/claude-summary/<session id>
 session_what() {
     local sid cwd branch key cache pr
     sid=$(jq -r '.session_id // empty' <<< "$in" 2> /dev/null)
@@ -18,6 +18,17 @@ session_what() {
         fi
         pr=$(head -c 200 "$cache" 2> /dev/null)
         [ -n "$pr" ] && { printf '%s' "$pr" | cut -c1-110; return; }
+    fi
+    # no PR: a jira key in the branch or window name ("ABC-123 subject · status"), via jira-subject.sh's cache
+    local key subject status
+    if [[ "$branch $(tmux display -p -t "$TMUX_PANE" '#W' 2> /dev/null)" =~ ([A-Z][A-Z0-9]+-[0-9]+) ]] && [ -x "$HOME/.tmux/jira-subject.sh" ]; then
+        key=${BASH_REMATCH[1]}
+        "$HOME/.tmux/jira-subject.sh" "$key" > /dev/null 2>&1   # refreshes the cache in the background when stale
+        if [ -s "$HOME/.cache/tmux-jira/$key" ]; then
+            IFS=$'\t' read -r subject status _ < "$HOME/.cache/tmux-jira/$key"
+            printf '%s %s · %s' "$key" "$subject" "$status" | cut -c1-110
+            return
+        fi
     fi
     [ -n "$sid" ] && [ -s "$HOME/.cache/claude-summary/$sid" ] && head -n1 "$HOME/.cache/claude-summary/$sid" | cut -c1-110
 }
