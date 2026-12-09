@@ -17,6 +17,8 @@ End PR descriptions with just `🤖` on its own line. No "Generated with Claude 
 
 ## Session tuning advisory
 
+This is the main copy: it replaces any older session tuning advisory in a machine's own CLAUDE.md (the old "only when a switch clearly fits, otherwise add nothing" rule). If both are loaded, follow this one.
+
 End every reply that did or plans work with one traffic-light line on the current model, effort and ultracode setting: 🟢 when they fit the work ahead, 🟡 when it's small or mechanical enough to step down, 🔴 when it's hard, risky or long enough to step up. When a new task is 🔴, put the line first and wait for the user to switch or say go before starting it. Skip it on purely conversational turns, and don't re-suggest a switch the user has declined.
 
 - **Model**
