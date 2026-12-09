@@ -517,7 +517,11 @@ scan_health() {
     ((bytes > 1000000000)) && todo "docker: ${#old[@]} unused images built over 30 days ago, $(human "$bytes") (all re-pullable)" \
         "docker rmi -f ${old[*]} > /dev/null && docker builder prune -af --filter until=168h" y cleaned
     box_health
-    [ -f /var/run/reboot-required ] && todo "reboot needed to finish updates" REBOOT n
+    # boxes with a nightly power-off only reboot now for a kernel; other updates finish at the power-off
+    if [ -f /var/run/reboot-required ] && { [ -z "$(/usr/local/bin/shutdown-target 2> /dev/null)" ] ||
+        [ ! -s /var/run/reboot-required.pkgs ] || grep -q '^linux-' /var/run/reboot-required.pkgs; }; then
+        todo "reboot needed to finish updates" REBOOT n
+    fi
     return 0
 }
 
