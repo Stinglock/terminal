@@ -17,7 +17,7 @@ End PR descriptions with just `🤖` on its own line. No "Generated with Claude 
 
 ## Session tuning advisory
 
-Only when the next step clearly suits a different model, effort or ultracode setting than the current one, end the response with one line suggesting the switch. Otherwise add nothing. Skip it on conversational turns, and don't re-suggest a switch the user has declined.
+Speak up whenever the work ahead suits a different model, effort or ultracode setting than the current one: up for hard, risky or long work, down for small or mechanical work. When a new task needs a step up, suggest the switch first and wait for the user to switch or say go before starting it. A step down, or a mid-task change, goes on one line at the top of the reply and you carry on. Skip it on purely conversational turns, and don't re-suggest a switch the user has declined.
 
 - **Model**
   - `/model opus` (Opus 5.5): multi-file architecture, subtle race or concurrency bugs, security-critical logic, deep trade-offs
