@@ -49,7 +49,9 @@ declare -A S
 sum() { S[$1]+="${S[$1]:+ · }$2"; }
 
 T_TEXT=() T_CMD=() T_DEF=() T_KIND=()
-# todo TEXT [CMD] [default y|n] [summary kind]; no CMD = reminder only
+# todo TEXT [CMD] [pick] [summary kind]; no CMD = reminder only
+#   pick: one of several options for the same thing (keep mine / take theirs): always asked, even on yes to all,
+#   and once one runs the rest are skipped. any other value there (the old y|n default) is ignored
 todo() { T_TEXT+=("$1"); T_CMD+=("${2:-}"); T_DEF+=("${3:-y}"); T_KIND+=("${4:-fixed}"); }
 
 INT_HIT=0
@@ -427,8 +429,8 @@ scan_terminal() {
         return 0
     fi
     if [ -n "$clash" ]; then
-        todo "terminal: both machines changed $clash: keep this machine's version" terminal_keep_mine n pushed
-        todo "terminal: both machines changed $clash: take the other machine's (yours backed up)" terminal_take_theirs n fixed
+        todo "terminal: both machines changed $clash: keep this machine's version" terminal_keep_mine pick pushed
+        todo "terminal: both machines changed $clash: take the other machine's (yours backed up)" terminal_take_theirs pick fixed
         return 0
     fi
     if ((behind)); then
@@ -563,21 +565,24 @@ todo_end() {
     echo
     local ones="ones"
     ((fixable == 1)) && ones="one"
-    read -r -p "   ${BOLD}Fix the $fixable fixable $ones? [Y]es  [n]o  [m]anual$R " mode || mode=n   # no input (eof) means no
+    read -r -p "   ${BOLD}Fix the $fixable fixable $ones? [Y]es to all  [n]o  [m]anual (asks each)$R " mode || mode=n   # no input (eof) means no
     case ${mode,,} in n*) mode=n ;; m*) mode=m ;; *) mode=y ;; esac
     echo "-- fix them? $mode" >> "$LOG"
+    local picked=0
     for i in "${!T_TEXT[@]}"; do
         cmd=${T_CMD[$i]}
         if [ -z "$cmd" ] || [ $mode = n ]; then
             sum left "${T_TEXT[$i]}"; continue
         fi
-        # yes runs everything, but pushes and reboots still ask
-        if [ $mode = m ] || [ "${T_DEF[$i]}" = n ]; then
+        [ "${T_DEF[$i]}" = pick ] && ((picked)) && continue   # another option for the same thing already ran
+        # yes to all runs every fix, pushes and the reboot included; manual asks each one (enter = yes)
+        if [ $mode = m ] || [ "${T_DEF[$i]}" = pick ]; then
             printf '\n   %s%2d%s %s\n' "$(fg $RED)" $((i + 1)) "$R" "${T_TEXT[$i]}"
             [ "$cmd" = REBOOT ] || note "$cmd"
-            ask "run it?" "${T_DEF[$i]}" || { sum left "${T_TEXT[$i]}"; continue; }
+            ask "run it?" y || { echo "-- $((i + 1)): no" >> "$LOG"; sum left "${T_TEXT[$i]}"; continue; }
         fi
-        if [ "$cmd" = REBOOT ]; then REBOOT=1; continue; fi
+        [ "${T_DEF[$i]}" = pick ] && picked=1
+        if [ "$cmd" = REBOOT ]; then REBOOT=1; echo "-- $((i + 1)): reboot at the end" >> "$LOG"; continue; fi
         if ((DRY)); then note "would run: $cmd"; continue; fi
         { echo "== fix $((i + 1)): $cmd"; eval "$cmd"; } >> "$LOG" 2>&1 < /dev/null
         rc=$?
@@ -720,18 +725,23 @@ UPDATE=0
 [ "$MODE" = full ] && UPDATE=1
 [ "$MODE" = auto ] && [ "$(cat "$STATE/full-day" 2> /dev/null)" != "$(date +%F)" ] && UPDATE=1
 
-# at login: say what's about to happen; any key starts now, f forces the full run, ctrl+c skips (exit 3)
+# at login: say what's about to happen and start after 5s; any key (or ctrl+c) skips it (exit 3), f starts now with the full update
 if [ -n "${LOGIN_DONE:-}" ] && [ -t 0 ] && ((!DRY)); then
-    trap 'printf "\r%s[K   %slogin routine skipped%s\n" "$E" "$(fg $DIM)" "$R"; exit 3' INT
+    drain() { while read -rsn1 -t 0.01 _; do :; done; }
+    skipped() { drain; printf '\r%s[K   %slogin routine skipped%s\n' "$E" "$(fg $DIM)" "$R"; exit 3; }   # drain: the rest of an arrow key etc
+    trap skipped INT
+    drain   # keys typed while ssh was connecting dont count
     for i in 5 4 3 2 1; do
         plan="git sync, health check, to do, status"
         [ "$MODE" = quick ] && plan="health check, to do, status"
         ((UPDATE)) && plan="update, clean, $plan"
-        hint="any key to start, f for full update, ctrl+c to skip"
-        ((UPDATE)) && hint="any key to start, ctrl+c to skip"
-        printf '\r%s[K  %s%s%s login %s%s%s %s · %s%ss · %s%s' "$E" "$(bg $RED)" "$(fg $WHITE)" "$BOLD" "$R" "$(fg $RED)" $'\ue0b0' "$R$plan" "$(fg $DIM)" "$i" "$hint" "$R"
+        hint="any key to skip, f for full update now"
+        ((UPDATE)) && hint="any key to skip, f to start now"
+        printf '\r%s[K  %s%s%s login %s%s%s %s · %sstarts in %ss · %s%s' "$E" "$(bg $RED)" "$(fg $WHITE)" "$BOLD" "$R" "$(fg $RED)" $'\ue0b0' "$R$plan" "$(fg $DIM)" "$i" "$hint" "$R"
         if read -rsn1 -t1 key; then
-            [[ $key == [fF] ]] && UPDATE=1 && [ "$MODE" = quick ] && MODE=auto
+            [[ $key == [fF] ]] || skipped
+            UPDATE=1
+            [ "$MODE" = quick ] && MODE=auto
             break
         fi
     done
