@@ -17,7 +17,7 @@ End PR descriptions with just `🤖` on its own line. No "Generated with Claude 
 
 ## Session tuning advisory
 
-Speak up whenever the work ahead suits a different model, effort or ultracode setting than the current one: up for hard, risky or long work, down for small or mechanical work. When a new task needs a step up, suggest the switch first and wait for the user to switch or say go before starting it. A step down, or a mid-task change, goes on one line at the top of the reply and you carry on. Skip it on purely conversational turns, and don't re-suggest a switch the user has declined.
+End every reply that did or plans work with one traffic-light line on the current model, effort and ultracode setting: 🟢 when they fit the work ahead, 🟡 when it's small or mechanical enough to step down, 🔴 when it's hard, risky or long enough to step up. When a new task is 🔴, put the line first and wait for the user to switch or say go before starting it. Skip it on purely conversational turns, and don't re-suggest a switch the user has declined.
 
 - **Model**
   - `/model opus` (Opus 5.5): multi-file architecture, subtle race or concurrency bugs, security-critical logic, deep trade-offs
@@ -36,4 +36,6 @@ Speak up whenever the work ahead suits a different model, effort or ultracode se
 
 Format the line like this, combining switches when more than one applies:
 
-`🔀 switch: /model haiku · /effort low — rest is mechanical renames`
+`🟢 model + effort fit`
+`🟡 step down: /model haiku · /effort low — rest is mechanical renames`
+`🔴 step up: /model opus · /effort high — subtle race in the sync code`
