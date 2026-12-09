@@ -9,8 +9,10 @@
 shopt -s nullglob
 STATE="$HOME/.local/state/login-routine"
 mkdir -p "$STATE"
-LOG="$STATE/last.log"
-: > "$LOG"
+# one log per run in logs/ (what ran, its output, ok/failed, to do answers, summary, failed checks),
+# last.log links to the newest; start_log keeps the newest LOG_KEEP (config.sh can change it)
+LOG_KEEP=30
+LOG="$STATE/logs/$(date +%F_%H%M%S).log"
 
 E=$'\e' R=$'\e[0m' BOLD=$'\e[1m'
 TEAL='4;131;140' DARK='6;69;78' RED='237;83;22' GREEN='165;214;167' DIM='102;153;158' WHITE='255;255;255'
@@ -71,7 +73,7 @@ ticker() { # LABEL EXPECTED_SECONDS
     local l t0=$SECONDS el
     while sleep 0.5; do
         el=$((SECONDS - t0))
-        l=$(tail -c 400 "$LOG" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -v -e '^[[:space:]]*$' -e '^== ' | tail -1 | cut -c1-$((COLS - ${#1} - 34)))
+        l=$(tail -c 400 "$LOG" | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -v -e '^[[:space:]]*$' -e '^== ' -e '^-- ' | tail -1 | cut -c1-$((COLS - ${#1} - 34)))
         printf '\r%s[K   %s %s%s… %s %s%s' "$E" "$(bar $el "$2")" "$(fg $DIM)" "$1" "$(dur $el)" "$l" "$R"
     done
 }
@@ -92,12 +94,15 @@ step() {
     t=$(dur $((SECONDS - t0)))
     printf '\r%s[K' "$E"
     if ((INT_HIT || rc == 130)); then
+        echo "-- skipped (ctrl+c)" >> "$LOG"
         note "$label skipped (ctrl+c)"; sum left "$label"; return 1
     elif ((rc == 0)); then
+        echo "-- ok, $t" >> "$LOG"
         printf '   %s✓%s %s %sdone in %s%s\n' "$(fg $GREEN)" "$R" "$label" "$(fg $DIM)" "$t" "$R"
         touch "$STATE/$name.stamp"
         echo $((SECONDS - t0)) > "$STATE/$name.dur"
     else
+        echo "-- FAILED (exit $rc) after $t" >> "$LOG"
         printf '   %s✗%s %s %sfailed after %s, see %s%s\n' "$(fg $RED)" "$R" "$label" "$(fg $DIM)" "$t" "$LOG" "$R"
         sum failed "$label"
     fi
@@ -535,13 +540,15 @@ ask() { # ask PROMPT DEFAULT(y|n)
 }
 
 todo_end() {
-    local n=${#T_TEXT[@]} i fixable=0 mode cmd
+    local n=${#T_TEXT[@]} i fixable=0 mode cmd rc
     heading "to do" "$( ((n)) && echo "$n items" || echo nothing)"
+    echo "== to do: $n items" >> "$LOG"
     ((n)) || return 0
     for i in "${!T_TEXT[@]}"; do
         printf '   %s%2d%s %s' "$(fg $RED)" $((i + 1)) "$R" "${T_TEXT[$i]}"
         [ -n "${T_CMD[$i]}" ] && { printf '  %s[fixable]%s' "$(fg $DIM)" "$R"; fixable=$((fixable + 1)); }
         echo
+        echo "$((i + 1)) ${T_TEXT[$i]}${T_CMD[$i]:+  [fixable]}" >> "$LOG"
     done
     if ((!fixable)); then
         for i in "${!T_TEXT[@]}"; do sum left "${T_TEXT[$i]}"; done
@@ -554,6 +561,7 @@ todo_end() {
     ((fixable == 1)) && ones="one"
     read -r -p "   ${BOLD}Fix the $fixable fixable $ones? [Y]es  [n]o  [m]anual$R " mode || mode=n   # no input (eof) means no
     case ${mode,,} in n*) mode=n ;; m*) mode=m ;; *) mode=y ;; esac
+    echo "-- fix them? $mode" >> "$LOG"
     for i in "${!T_TEXT[@]}"; do
         cmd=${T_CMD[$i]}
         if [ -z "$cmd" ] || [ $mode = n ]; then
@@ -567,9 +575,13 @@ todo_end() {
         fi
         if [ "$cmd" = REBOOT ]; then REBOOT=1; continue; fi
         if ((DRY)); then note "would run: $cmd"; continue; fi
-        if { echo "== fix: $cmd"; eval "$cmd"; } >> "$LOG" 2>&1 < /dev/null; then
+        { echo "== fix $((i + 1)): $cmd"; eval "$cmd"; } >> "$LOG" 2>&1 < /dev/null
+        rc=$?
+        if ((rc == 0)); then
+            echo "-- ok" >> "$LOG"
             sum "${T_KIND[$i]}" "${T_TEXT[$i]%%:*}"
         else
+            echo "-- FAILED (exit $rc)" >> "$LOG"
             printf '   %s✗%s failed, see %s\n' "$(fg $RED)" "$R" "$LOG"
             sum failed "${T_TEXT[$i]%%:*}"
         fi
@@ -580,6 +592,8 @@ todo_end() {
 report_end() {
     local k any=0
     for k in updated cleaned deleted pushed restarted fixed failed left; do [ -n "${S[$k]}" ] && any=1; done
+    { echo "== summary"; for k in updated cleaned deleted pushed restarted fixed failed left; do
+        [ -n "${S[$k]}" ] && printf '%-10s %s\n' "$k" "${S[$k]}"; done; } >> "$LOG"
     ((any)) || return 0
     heading summary "what this login did"
     for k in updated cleaned deleted pushed restarted fixed failed left; do
@@ -598,7 +612,7 @@ GO=() CHECKS=0 FAILS=0
 mark() { # mark GROUP OK(1|0) LABEL
     [[ " ${GO[*]} " == *" $1 "* ]] || GO+=("$1")
     CHECKS=$((CHECKS + 1))
-    if (($2)); then G[$1]+="$(fg $GREEN)✓$R $3  "; else G[$1]+="$(fg $RED)✗$R $3  "; FAILS=$((FAILS + 1)); fi
+    if (($2)); then G[$1]+="$(fg $GREEN)✓$R $3  "; else G[$1]+="$(fg $RED)✗$R $3  "; FAILS=$((FAILS + 1)); echo "✗ $1: $3" >> "$LOG"; fi
 }
 st_unit() { systemctl is-active --quiet "$2"; mark "$1" $((!$?)) "${3:-$2}"; }
 st_timer() { # GROUP UNIT LABEL MAX_HOURS
@@ -626,6 +640,7 @@ status_end() {
     local pids=()
     for s in "${SITES[@]}"; do http_start "${s%%=*}" "${s#*=}"; pids+=($!); done
     heading status "everything that should be running"
+    echo "== status" >> "$LOG"
     st_unit services docker
     st_unit services ssh
     st_unit services cron
@@ -650,6 +665,7 @@ status_end() {
     box_board_end   # per-machine info lines (GO+=(name); G[name]="..."), shown last
     for s in "${GO[@]}"; do printf '   %s%-9s%s %s\n' "$(fg $DIM)" "$s" "$R" "${G[$s]}"; done
     if ((FAILS)); then note "$FAILS of $CHECKS checks failed"; else note "all $CHECKS checks passed"; fi
+    echo "-- $FAILS of $CHECKS checks failed" >> "$LOG"
 }
 
 # ---------- per-machine config (defaults are a generic ubuntu box) ----------
@@ -719,6 +735,18 @@ if [ -n "${LOGIN_DONE:-}" ] && [ -t 0 ] && ((!DRY)); then
     trap 'INT_HIT=1' INT
 fi
 
+# started after the countdown, so a skipped login doesnt push a real log out
+start_log() {
+    if ((DRY)); then LOG=/dev/null; return; fi
+    mkdir -p "${LOG%/*}"
+    printf 'login routine %s, mode %s%s\n' "$(date '+%a %F %T')" "$MODE" "$( ((UPDATE)) && echo ', update day')" > "$LOG"
+    ln -sfn "logs/${LOG##*/}" "$STATE/last.log"
+    local old=("${LOG%/*}"/*.log)   # date-named, so the glob sorts oldest first
+    ((${#old[@]} > LOG_KEEP)) && rm -f -- "${old[@]:0:${#old[@]}-LOG_KEEP}"
+}
+start_log
+T_START=$SECONDS
+
 ((WELCOME)) && welcome
 glance
 if [ -s "$STATE/standup.txt" ]; then
@@ -726,7 +754,7 @@ if [ -s "$STATE/standup.txt" ]; then
 fi
 if { ((UPDATE)) || ((SUDO_EVERY_LOGIN)); } && ((!DRY)) && ! sudo -n true 2> /dev/null; then
     printf '\n'
-    if ((UPDATE)); then sudo -v -p "   sudo password for updates, cleaning + checks (enter to skip): " || UPDATE=0
+    if ((UPDATE)); then sudo -v -p "   sudo password for updates, cleaning + checks (enter to skip): " || { UPDATE=0; echo "-- no sudo: update + clean skipped" >> "$LOG"; }
     else sudo -v -p "   sudo password for the root-only checks (enter to skip): " || true; fi
 fi
 if ((UPDATE)); then
@@ -739,6 +767,7 @@ stage_health
 todo_end
 report_end
 status_end
+echo "-- done in $(dur $((SECONDS - T_START)))" >> "$LOG"
 
 if ((REBOOT)) && ((!DRY)); then
     trap 'echo; exit 0' INT
