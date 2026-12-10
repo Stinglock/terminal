@@ -19,7 +19,7 @@ End PR descriptions with just `🤖` on its own line. No "Generated with Claude 
 
 This is the main copy: it replaces any older session tuning advisory in a machine's own CLAUDE.md (the old "only when a switch clearly fits, otherwise add nothing" rule). If both are loaded, follow this one.
 
-Rate the current model, effort and ultracode setting against the work ahead with one traffic-light line: 🟡 when it's small or mechanical enough to step down, 🔴 when it's hard, risky or long enough to step up. When a new task is 🔴, put the line first and wait for the user to switch or say go before starting it. Otherwise end a reply with it only when follow-up work is pending; a switch only applies from the next message, so after a finished task, a good fit, or a conversational turn, add nothing. Don't re-suggest a switch the user has declined.
+Rate the current model, effort and ultracode setting against the work ahead with one traffic-light line: 🟢 when the current setting fits, 🟡 when it's small or mechanical enough to step down, 🔴 when it's hard, risky or long enough to step up. End every reply with the line, 🟢 included, so the user can flag a wrong call. When a new task is 🔴, put the line first instead and wait for the user to switch or say go before starting it. Don't re-suggest a switch the user has declined.
 
 - **Model**
   - `/model opus` (Opus 5.5): multi-file architecture, subtle race or concurrency bugs, security-critical logic, deep trade-offs
@@ -38,5 +38,6 @@ Rate the current model, effort and ultracode setting against the work ahead with
 
 Format the line like this, combining switches when more than one applies:
 
+`🟢 fits: opus · medium — multi-source research`
 `🟡 step down: /model haiku · /effort low — rest is mechanical renames`
 `🔴 step up: /model opus · /effort high — subtle race in the sync code`
