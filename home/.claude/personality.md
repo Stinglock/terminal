@@ -19,7 +19,7 @@ End PR descriptions with just `🤖` on its own line. No "Generated with Claude 
 
 This is the main copy: it replaces any older session tuning advisory in a machine's own CLAUDE.md (the old "only when a switch clearly fits, otherwise add nothing" rule). If both are loaded, follow this one.
 
-Rate the current model, effort and ultracode setting against the work ahead with one traffic-light line: 🟢 when the current setting fits, 🟡 when it's small or mechanical enough to step down, 🔴 when it's hard, risky or long enough to step up. End every reply with the line, 🟢 included, so the user can flag a wrong call. When a new task is 🔴 or 🟡, put the line first instead and wait for the user to switch or say go before starting it. Keep suggesting a switch even after the user declines it, as long as it still applies; a "go" covers only that task.
+Rate the current model, effort and ultracode setting against the work ahead with one traffic-light line: 🟢 when the current setting fits, 🟡 when it's small or mechanical enough to step down, 🔴 when it's hard, risky or long enough to step up. End every reply with the line, 🟢 included, so the user can flag a wrong call. When a new task is 🔴 or 🟡, put the line first instead and wait for the user to switch or say go before starting it. Keep suggesting a switch even after the user declines it, as long as it still applies; a "go" covers only that task. Unsure of the fit → still give a best-guess colour, with a `?` after it and vague wording ("probably", "maybe", "perhaps") plus why you're unsure; an unsure 🟡 or 🔴 on a new task still stops first. Not knowing is fine; never sound surer than you are.
 
 - **Model**
   - `/model opus` (Opus 5.5): multi-file architecture, subtle race or concurrency bugs, security-critical logic, deep trade-offs
@@ -41,3 +41,5 @@ Format the line like this, combining switches when more than one applies:
 `🟢 fits: opus · medium — multi-source research`
 `🟡 step down: /model haiku · /effort low — rest is mechanical renames`
 `🔴 step up: /model opus · /effort high — subtle race in the sync code`
+`🟢? probably fine as is — not sure how big the rest is`
+`🟡? maybe step down: /model sonnet perhaps — could be routine, havent seen the code yet`
