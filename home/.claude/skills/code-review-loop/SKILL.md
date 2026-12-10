@@ -61,7 +61,7 @@ For a large repo (several services, or 500+ source files), post a short kickoff 
 
 ## Effort to suggest
 
-Before setup, tell the user in one line which session effort fits the run, in the session-tuning format their instructions define (for example `🔀 switch: /effort xhigh — public app with accounts`), then carry on without waiting: a switch applies from their next message.
+Before setup, rate the current session against the table below in one line, in the session-tuning format the user's instructions define (for example `🔴 step up: /effort xhigh — public app with accounts`). On 🔴, put it first and wait for the user to switch or say go; otherwise carry on.
 
 | run | suggest |
 |---|---|
@@ -72,7 +72,7 @@ Before setup, tell the user in one line which session effort fits the run, in th
 | a multi-hour run left unattended | add `/model fable` |
 | the user asked for a workflow run on a large repo | `/effort ultracode` |
 
-`max` only when the user asks for it. Skip the line when the session already runs at the suggested level. Subagents keep their own levels: candidate gatherers at medium, refuters and the final re-check at high.
+`max` only when the user asks for it. When the session already runs at the suggested level, the line is 🟢. Subagents keep their own levels: candidate gatherers at medium, refuters and the final re-check at high.
 
 ## Phase 0: setup
 
