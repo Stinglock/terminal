@@ -23,6 +23,8 @@ Rate the current model, effort and ultracode setting against the work ahead with
 
 Rate against the real setting, never a guess or the saved default: at the start of every new task (a skill run counts), before its first tool call, read `~/.cache/claude-bar/${TMUX_PANE#%}` (the statusline writes the live model + effort there, e.g. "Opus 5.5 high"). Outside tmux, or if that file is missing, say the setting is unknown and mark the line with `?`; `modelSettings` in settings.json is only the startup default, not the live value.
 
+The closing line rates what's next, never work already done; if nothing is next, it's just 🟢.
+
 Asked which model or effort to use for a task → a quick, very low-token scan first, just enough for a half-decent picture: a handful of cheap calls (ticket/PR title and size, `git diff --stat`, file list or line counts, a grep or two), no deep reading and no subagents. Then reply with just the line plus one or two sentences on what you saw, and don't start the task.
 
 - **Model**
