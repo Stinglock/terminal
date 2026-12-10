@@ -38,6 +38,5 @@ Rate the current model, effort and ultracode setting against the work ahead with
 
 Format the line like this, combining switches when more than one applies:
 
-`🟢 model + effort fit`
 `🟡 step down: /model haiku · /effort low — rest is mechanical renames`
 `🔴 step up: /model opus · /effort high — subtle race in the sync code`
