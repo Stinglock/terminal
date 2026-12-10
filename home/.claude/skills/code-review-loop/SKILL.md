@@ -72,7 +72,7 @@ Before setup, rate the current session against the table below in one line, in t
 | a multi-hour run left unattended | add `/model fable` |
 | the user asked for a workflow run on a large repo | `/effort ultracode` |
 
-`max` only when the user asks for it. When the session already runs at the suggested level, the line is 🟢. Subagents keep their own levels: candidate gatherers at medium, refuters and the final re-check at high.
+`max` only when the user asks for it. Skip the line when the session already runs at the suggested level. Subagents keep their own levels: candidate gatherers at medium, refuters and the final re-check at high.
 
 ## Phase 0: setup
 
