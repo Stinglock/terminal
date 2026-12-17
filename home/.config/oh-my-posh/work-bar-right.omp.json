@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "blocks": [
+    {
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "sysinfo",
+          "template": "  {{ .Load1 }} ",
+          "style": "diamond",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "leading_diamond": ""
+        },
+        {
+          "type": "sysinfo",
+          "template": "<#06454e>  </>  {{ round .PhysicalPercentUsed .Precision }}% ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "sysinfo",
+          "template": "<#06454e>  </> 󰋊 {{ .Env.HE_DISK_FREE }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "session",
+          "template": "<#06454e>  </> {{ if .SSHSession }} {{ end }}{{ .UserName }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "session",
+          "template": "<#06454e>  </> {{ .HostName }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "time",
+          "options": {
+            "time_format": "3:04:05 PM"
+          },
+          "template": "<#06454e>  </>  {{ .CurrentDate | date .Format }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        }
+      ],
+      "type": "prompt"
+    }
+  ],
+  "final_space": true,
+  "version": 4
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "blocks": [
+    {
+      "alignment": "left",
+      "segments": [
+        {
+          "type": "sysinfo",
+          "template": "  {{ .Load1 }} ",
+          "style": "diamond",
+          "background": "#04838c",
+          "foreground": "#ffffff",
+          "leading_diamond": ""
+        },
+        {
+          "type": "sysinfo",
+          "template": "<#06454e>  </>  {{ round .PhysicalPercentUsed 0 }}% ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        },
+        {
+          "type": "sysinfo",
+          "template": "<#06454e>  </> 󰋊 {{ .Env.HE_DISK_FREE }} ",
+          "style": "plain",
+          "background": "#04838c",
+          "foreground": "#ffffff"
+        }
+      ],
+      "type": "prompt"
+    }
+  ],
+  "final_space": true,
+  "version": 4
+}

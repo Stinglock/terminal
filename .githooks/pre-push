@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Public repo guard: refuses a push whose new commits mention anything in ~/.config/terminal/deny-words
+# (one word or regex per line, # for comments, matched case-insensitively, or case-sensitively with a cs: prefix,
+# against each commit's author,
+# committer, message and diff). The list stays on each machine, never in this repo (it would publish the
+# very words it keeps out). No list: nothing is checked. Turned on by install.sh (core.hooksPath).
+# Also: gitleaks secrets, key/credential file names and risky code (needs gitleaks), and the dotfiles redact/deny lists.
+set -uo pipefail
+deny="${TERMINAL_DENY_WORDS:-$HOME/.config/terminal/deny-words}"
+patterns=$({
+    [ -s "$deny" ] && grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$deny"
+    cat ~/.config/dotfiles/deny-words 2> /dev/null
+    cut -f1 ~/.config/dotfiles/redact 2> /dev/null | sed 's/\./\\./g; s/.*/cs:\\b&\\b/'
+})
+gl=$(command -v gitleaks || echo ~/.local/bin/gitleaks)
+ci=$(grep -v '^cs:' <<< "$patterns")
+cs=$(grep '^cs:' <<< "$patterns" | cut -c4-)
+zero=0000000000000000000000000000000000000000
+bad=0
+while read -r _ local_sha _ remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue   # deleting a branch
+    if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha" 2> /dev/null; then
+        range=("$local_sha" --not --remotes)   # a new branch, or history the remote no longer shares
+    else
+        range=("$remote_sha..$local_sha")
+    fi
+    if [ -x "$gl" ]; then
+        "$gl" git --log-opts="${range[*]}" --redact --no-banner . > /dev/null 2>&1 || {
+            echo "pre-push: gitleaks found a secret, run: gitleaks git --log-opts='${range[*]}' --redact -v ." >&2
+            bad=1
+        }
+    else
+        echo "pre-push: gitleaks missing (~/.local/bin/gitleaks), secret scan cant run" >&2
+        bad=1
+    fi
+    files=$(git log --format= --name-only --diff-filter=ACMR "${range[@]}" | sort -u \
+        | grep -E '(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_(rsa|ed25519|ecdsa)[^/]*|\.credentials\.json|.*token.*|.*secret.*|deny-words|redact)$' | grep -v '\.pub$')
+    [ -n "$files" ] && { echo "pre-push: key/credential file names: $(paste -sd, <<< "$files")" >&2; bad=1; }
+    risky=$(git log -p --format= "${range[@]}" -- '*.sh' '*.py' '*.js' '*.ps1' 'home/.local/bin/*' 'home/.bash*' ':!.githooks' | grep -E '^\+[^+]' | grep -m1 -E '(curl|wget)[^|]*\|\s*(ba|z)?sh|base64 (-d|--decode)[^|]*\|\s*(ba)?sh|eval\s*"?\$\((curl|wget)|nc -e|/dev/tcp/|chmod \+s|>>\s*~?/?\.ssh/authorized_keys')
+    [ -n "$risky" ] && { echo "pre-push: risky code: ${risky:1:100}" >&2; bad=1; }
+    while read -r c; do
+        text=$(git log -1 -p --format='%an <%ae>%n%cn <%ce>%n%B' "$c")
+        hits=$({
+            [ -n "$ci" ] && grep -i -o -E -f <(printf '%s\n' "$ci") <<< "$text"
+            [ -n "$cs" ] && grep -o -E -f <(printf '%s\n' "$cs") <<< "$text"
+        } | sort -u | paste -sd, -)
+        if [ -n "$hits" ]; then
+            echo "pre-push: $(git log -1 --format='%h %s' "$c") mentions: $hits" >&2
+            bad=1
+        fi
+    done < <(git rev-list "${range[@]}")
+done
+if ((bad)); then
+    echo "pre-push: refused, this repo is public. Fix the commit(s), then push again." >&2
+    exit 1
+fi
+exit 0
