@@ -31,7 +31,9 @@ fi
 
 commits=$(for r in "$root"/*/; do
     [ -d "$r/.git" ] || continue
-    git -C "$r" log --all --no-merges --since="$since" ${me:+--author="$me"} --date=format:'%a %d' --format="%ad $(basename "$r"): %s" 2> /dev/null
+    for by in author committer; do   # an agent's commits have you as the committer only
+        git -C "$r" log --all --no-merges --since="$since" ${me:+--$by="$me"} --date=format:'%a %d' --format="%ad $(basename "$r"): %s" 2> /dev/null
+    done | sort -u
 done | sort -u -k2,2n | cut -c1-110 | head -60)
 
 prs=""

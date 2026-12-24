@@ -261,7 +261,9 @@ scan_worktrees() {
             head="$(git -C "$wt" rev-parse HEAD)"
             changes="$(git -C "$wt" status --porcelain --untracked-files=no | wc -l)"
             untracked="$(git -C "$wt" status --porcelain | grep '^??' | grep -cvxE '\?\? (vendor|node_modules|public/build)/?')"
-            unpushed="$(git -C "$wt" rev-list --count --author="$(git -C "$wt" config user.email)" HEAD --not --remotes)"
+            # yours by author or by committer: agents commit under their own name with you as the committer
+            unpushed="$({ git -C "$wt" rev-list --author="$(git -C "$wt" config user.email)" HEAD --not --remotes
+                git -C "$wt" rev-list --committer="$(git -C "$wt" config user.email)" HEAD --not --remotes; } | sort -u | wc -l)"
             state=NONE number="" oid=""
             read -r _ number state oid < <(echo "$prs" | awk -v k="$k" '$1 == k')
             if [ "$head" = "$oid" ] || { [ -n "$oid" ] && git -C "$wt" merge-base --is-ancestor HEAD "$oid" 2> /dev/null; }; then
