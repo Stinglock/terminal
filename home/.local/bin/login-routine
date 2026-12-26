@@ -161,10 +161,10 @@ glance() {
 
 pkg_snapshot() { dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null | LC_ALL=C sort; }
 
-deb_install() { # NAME URL: download a github release .deb and install it
+deb_install() { # NAME URL SHA256: download a github release .deb, check it, install it
     local f
     f=$(mktemp --suffix=.deb)
-    curl -fsSL -o "$f" "$2" && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$f"
+    curl -fsSL -o "$f" "$2" && sha256sum -c --quiet <<< "$3  $f" && sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "$f"
     local rc=$?
     rm -f "$f"
     [ $rc = 0 ] && sum updated "installed $1"
@@ -178,9 +178,12 @@ shell_tools() {
     if [ ${#apt[@]} -gt 0 ]; then
         sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y "${apt[@]}" && sum updated "installed ${apt[*]}"
     fi
-    dpkg -s vivid > /dev/null 2>&1 || deb_install vivid https://github.com/sharkdp/vivid/releases/download/v0.11.1/vivid_0.11.1_amd64.deb
+    # a new version needs its new sha256 too
+    dpkg -s vivid > /dev/null 2>&1 || deb_install vivid https://github.com/sharkdp/vivid/releases/download/v0.11.1/vivid_0.11.1_amd64.deb \
+        3c1054ec5dc917f0cdae6e78858e744b0a0b852a880b79fd05f7975a2ec6f0da
     # the lsd snap is old and sandboxed, the aliases want the .deb
-    dpkg -s lsd > /dev/null 2>&1 || deb_install lsd https://github.com/lsd-rs/lsd/releases/download/v1.2.0/lsd_1.2.0_amd64.deb
+    dpkg -s lsd > /dev/null 2>&1 || deb_install lsd https://github.com/lsd-rs/lsd/releases/download/v1.2.0/lsd_1.2.0_amd64.deb \
+        b212d4c941fa0960c44d94d44039645802a5b7cc8554900e4d53bab5b2574f07
 }
 
 stage_update() {
